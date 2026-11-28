@@ -2,9 +2,15 @@ use std::path::Path;
 use tauri::command;
 
 use crate::core::network::modrinth::{
-    check_mod_updates, download_file, get_project_versions, search_modrinth,
-    ModrinthSearchResponse, ModrinthVersion, ModUpdateInfo,
+    check_mod_updates, check_modrinth_connectivity, download_file, get_project_versions,
+    search_modrinth, ModrinthConnectivityStatus, ModrinthSearchResponse, ModrinthVersion,
+    ModUpdateInfo,
 };
+
+#[command]
+pub async fn check_modrinth_connection_cmd() -> ModrinthConnectivityStatus {
+    check_modrinth_connectivity().await
+}
 
 #[command]
 pub async fn search_modrinth_cmd(

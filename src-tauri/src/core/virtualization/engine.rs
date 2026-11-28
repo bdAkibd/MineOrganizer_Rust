@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::core::scanners::mod_cache::scan_mods_dir_cached;
 use crate::core::scanners::mod_parser::scan_mods_dir_parallel;
 use crate::core::virtualization::rollback_guard::RollbackGuard;
+use crate::models::mod_file::ModFile;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct VirtualizationAction {
@@ -35,6 +37,13 @@ pub struct VirtualizationResult {
     pub created_count: usize,
     pub removed_count: usize,
     pub manifest_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DeployedModsInfo {
+    pub mods_dir: Option<PathBuf>,
+    pub deployed_filenames: Vec<String>,
+    pub deployed_hashes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -155,7 +164,42 @@ pub fn find_mods_dir(
     Some(instance_path.join("mods"))
 }
 
-/// Preview profile actions without modifying any files.
+fn scan_library(library_dir: &Path, cache_path: Option<&Path>) -> Vec<ModFile> {
+    match cache_path {
+        Some(cp) => scan_mods_dir_cached(library_dir, Some(cp)),
+        None => scan_mods_dir_parallel(library_dir),
+    }
+}
+
+/// Inspect mods currently present in the target instance's `mods/` folder.
+pub fn get_deployed_mods_info(
+    instance_path: &Path,
+    mc_version: Option<&str>,
+    loader: Option<&str>,
+    cache_path: Option<&Path>,
+) -> DeployedModsInfo {
+    let mods_dir = find_mods_dir(instance_path, mc_version, loader);
+    let mut deployed_filenames = Vec::new();
+    let mut deployed_hashes = Vec::new();
+
+    if let Some(ref dir) = mods_dir {
+        if dir.is_dir() {
+            let mods = scan_library(dir, cache_path);
+            for m in mods {
+                deployed_filenames.push(m.file_name);
+                deployed_hashes.push(m.sha256.unwrap_or(m.sha1));
+            }
+        }
+    }
+
+    DeployedModsInfo {
+        mods_dir,
+        deployed_filenames,
+        deployed_hashes,
+    }
+}
+
+/// Preview profile actions without modifying any files (full sync mode).
 pub fn preview_profile(
     instance_path: &Path,
     profile_name: &str,
@@ -164,45 +208,99 @@ pub fn preview_profile(
     mc_version: Option<&str>,
     loader: Option<&str>,
 ) -> VirtualizationPlan {
+    preview_profile_with_options(
+        instance_path,
+        profile_name,
+        desired_mod_hashes,
+        library_dir,
+        mc_version,
+        loader,
+        false,
+        None,
+    )
+}
+
+/// Preview profile actions with explicit incremental (`add_only_new`) and cache options.
+pub fn preview_profile_with_options(
+    instance_path: &Path,
+    profile_name: &str,
+    desired_mod_hashes: &[String],
+    library_dir: &Path,
+    mc_version: Option<&str>,
+    loader: Option<&str>,
+    add_only_new: bool,
+    cache_path: Option<&Path>,
+) -> VirtualizationPlan {
+    build_preview_plan(
+        instance_path,
+        profile_name,
+        desired_mod_hashes,
+        library_dir,
+        mc_version,
+        loader,
+        add_only_new,
+        cache_path,
+    )
+    .0
+}
+
+fn build_preview_plan(
+    instance_path: &Path,
+    profile_name: &str,
+    desired_mod_hashes: &[String],
+    library_dir: &Path,
+    mc_version: Option<&str>,
+    loader: Option<&str>,
+    add_only_new: bool,
+    cache_path: Option<&Path>,
+) -> (VirtualizationPlan, Vec<ModFile>) {
     let mods_dir = find_mods_dir(instance_path, mc_version, loader);
     let mut actions = Vec::new();
     let mut errors = Vec::new();
 
     if !instance_path.is_dir() {
         errors.push(format!("Instance directory not found: {}", instance_path.display()));
-        return VirtualizationPlan {
-            profile_name: profile_name.to_string(),
-            instance_path: instance_path.to_path_buf(),
-            mods_dir,
-            actions,
-            errors,
-            can_apply: false,
-        };
+        return (
+            VirtualizationPlan {
+                profile_name: profile_name.to_string(),
+                instance_path: instance_path.to_path_buf(),
+                mods_dir,
+                actions,
+                errors,
+                can_apply: false,
+            },
+            Vec::new(),
+        );
     }
 
     let target_mods_dir = match &mods_dir {
         Some(d) => d.clone(),
         None => {
             errors.push("Could not determine this environment's mods folder unambiguously.".to_string());
-            return VirtualizationPlan {
-                profile_name: profile_name.to_string(),
-                instance_path: instance_path.to_path_buf(),
-                mods_dir: None,
-                actions,
-                errors,
-                can_apply: false,
-            };
+            return (
+                VirtualizationPlan {
+                    profile_name: profile_name.to_string(),
+                    instance_path: instance_path.to_path_buf(),
+                    mods_dir: None,
+                    actions,
+                    errors,
+                    can_apply: false,
+                },
+                Vec::new(),
+            );
         }
     };
 
-    let library_mods = scan_mods_dir_parallel(library_dir);
+    let library_mods = scan_library(library_dir, cache_path);
     let mut by_sha256 = HashMap::new();
     let mut by_sha1 = HashMap::new();
+    let mut lib_by_name = HashMap::new();
     for m in &library_mods {
         if let Some(ref h) = m.sha256 {
             by_sha256.insert(h.clone(), m.clone());
         }
         by_sha1.insert(m.sha1.clone(), m.clone());
+        lib_by_name.insert(m.file_name.to_lowercase(), m.clone());
     }
 
     let mut desired = Vec::new();
@@ -245,15 +343,21 @@ pub fn preview_profile(
                 }
                 current_by_name.insert(name_lower.clone());
 
-                if is_library_link(&p, library_dir) {
-                    let resolved = fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+                let managed_lib_mod = lib_by_name.get(&name_lower);
+                if is_library_link_with_cache(&p, library_dir, managed_lib_mod) {
                     if let Some(wanted) = desired_by_name.get(&name_lower) {
-                        let wanted_resolved = fs::canonicalize(&wanted.path).unwrap_or_else(|_| wanted.path.clone());
-                        if resolved == wanted_resolved {
+                        if file_matches_library_mod(&p, wanted) {
                             actions.push(VirtualizationAction {
                                 filename: name,
                                 action: "Keep link".to_string(),
                                 details: "Already matches profile".to_string(),
+                                path: p,
+                            });
+                        } else if add_only_new {
+                            actions.push(VirtualizationAction {
+                                filename: name,
+                                action: "Keep link".to_string(),
+                                details: "Existing mod kept in add-only-new mode".to_string(),
                                 path: p,
                             });
                         } else {
@@ -264,6 +368,13 @@ pub fn preview_profile(
                                 path: p,
                             });
                         }
+                    } else if add_only_new {
+                        actions.push(VirtualizationAction {
+                            filename: name,
+                            action: "Keep link".to_string(),
+                            details: "Existing mod kept in add-only-new mode".to_string(),
+                            path: p,
+                        });
                     } else {
                         actions.push(VirtualizationAction {
                             filename: name,
@@ -273,13 +384,29 @@ pub fn preview_profile(
                         });
                     }
                 } else if let Some(wanted) = desired_by_name.get(&name_lower) {
-                    actions.push(VirtualizationAction {
-                        filename: name.clone(),
-                        action: "Conflict".to_string(),
-                        details: format!("A regular file already exists; will not overwrite. Expected {}", wanted.file_name),
-                        path: p,
-                    });
-                    errors.push(format!("Name conflict with existing unmanaged file: {}", name));
+                    if file_matches_library_mod(&p, wanted) {
+                        actions.push(VirtualizationAction {
+                            filename: name,
+                            action: "Keep link".to_string(),
+                            details: "Already matches profile".to_string(),
+                            path: p,
+                        });
+                    } else if add_only_new {
+                        actions.push(VirtualizationAction {
+                            filename: name,
+                            action: "Keep external file".to_string(),
+                            details: "Existing file kept in add-only-new mode".to_string(),
+                            path: p,
+                        });
+                    } else {
+                        actions.push(VirtualizationAction {
+                            filename: name.clone(),
+                            action: "Conflict".to_string(),
+                            details: format!("A regular file already exists; will not overwrite. Expected {}", wanted.file_name),
+                            path: p,
+                        });
+                        errors.push(format!("Name conflict with existing unmanaged file: {}", name));
+                    }
                 } else {
                     actions.push(VirtualizationAction {
                         filename: name,
@@ -316,17 +443,20 @@ pub fn preview_profile(
     let can_apply = errors.is_empty()
         && actions.iter().any(|a| a.action == "Create link" || a.action == "Remove link");
 
-    VirtualizationPlan {
-        profile_name: profile_name.to_string(),
-        instance_path: instance_path.to_path_buf(),
-        mods_dir: Some(target_mods_dir),
-        actions,
-        errors,
-        can_apply,
-    }
+    (
+        VirtualizationPlan {
+            profile_name: profile_name.to_string(),
+            instance_path: instance_path.to_path_buf(),
+            mods_dir: Some(target_mods_dir),
+            actions,
+            errors,
+            can_apply,
+        },
+        library_mods,
+    )
 }
 
-/// Apply a virtualization plan transactionally with automatic rollback on error.
+/// Apply a virtualization plan transactionally with automatic rollback on error (full sync mode).
 pub fn apply_profile(
     instance_path: &Path,
     profile_name: &str,
@@ -336,13 +466,40 @@ pub fn apply_profile(
     mc_version: Option<&str>,
     loader: Option<&str>,
 ) -> Result<VirtualizationResult, String> {
-    let plan = preview_profile(
+    apply_profile_with_options(
+        instance_path,
+        profile_name,
+        desired_mod_hashes,
+        library_dir,
+        backup_dir,
+        mc_version,
+        loader,
+        false,
+        None,
+    )
+}
+
+/// Apply a virtualization plan transactionally with incremental (`add_only_new`) and cache options.
+pub fn apply_profile_with_options(
+    instance_path: &Path,
+    profile_name: &str,
+    desired_mod_hashes: &[String],
+    library_dir: &Path,
+    backup_dir: Option<&Path>,
+    mc_version: Option<&str>,
+    loader: Option<&str>,
+    add_only_new: bool,
+    cache_path: Option<&Path>,
+) -> Result<VirtualizationResult, String> {
+    let (plan, library_mods) = build_preview_plan(
         instance_path,
         profile_name,
         desired_mod_hashes,
         library_dir,
         mc_version,
         loader,
+        add_only_new,
+        cache_path,
     );
 
     if !plan.errors.is_empty() {
@@ -384,20 +541,20 @@ pub fn apply_profile(
 
     let mut guard = RollbackGuard::new();
 
+    let mut lib_by_name = HashMap::new();
+    for m in library_mods {
+        lib_by_name.insert(m.file_name.to_lowercase(), m);
+    }
+
     // 1. Process removals
     let remove_actions: Vec<_> = plan.actions.iter().filter(|a| a.action == "Remove link").collect();
     for action in remove_actions {
-        if !is_library_link(&action.path, library_dir) {
+        let managed_lib_mod = lib_by_name.get(&action.filename.to_lowercase());
+        if !is_library_link_with_cache(&action.path, library_dir, managed_lib_mod) {
             return Err(format!("File link changed unexpectedly before execution: {}", action.path.display()));
         }
 
-        let target = if is_symlink(&action.path) {
-            fs::canonicalize(&action.path).unwrap_or_else(|_| action.path.clone())
-        } else {
-            library_dir.join(&action.filename)
-        };
-
-        let kind = if is_symlink(&action.path) { "symlink" } else { "hardlink" }.to_string();
+        let (kind, target) = detect_library_link_kind(&action.path, library_dir);
 
         manifest.removed_links.push(ManifestRecord {
             path: action.path.to_string_lossy().to_string(),
@@ -412,12 +569,6 @@ pub fn apply_profile(
     }
 
     // 2. Process creations
-    let library_mods = scan_mods_dir_parallel(library_dir);
-    let mut lib_by_name = HashMap::new();
-    for m in library_mods {
-        lib_by_name.insert(m.file_name.to_lowercase(), m);
-    }
-
     let create_actions: Vec<_> = plan.actions.iter().filter(|a| a.action == "Create link").collect();
     for action in create_actions {
         let destination = &action.path;
@@ -527,7 +678,47 @@ fn is_symlink(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn is_library_link(path: &Path, library_dir: &Path) -> bool {
+fn detect_library_link_kind(path: &Path, library_dir: &Path) -> (String, PathBuf) {
+    let fallback_target = library_dir.join(path.file_name().unwrap_or_default());
+    if is_symlink(path) {
+        let target = fs::canonicalize(path).unwrap_or(fallback_target);
+        return ("symlink".to_string(), target);
+    }
+
+    if fallback_target.is_file() && same_file::is_same_file(path, &fallback_target).unwrap_or(false) {
+        return ("hardlink".to_string(), fallback_target);
+    }
+
+    ("copy".to_string(), fallback_target)
+}
+
+fn file_matches_library_mod(path: &Path, wanted: &ModFile) -> bool {
+    if is_symlink(path) {
+        let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let wanted_resolved = fs::canonicalize(&wanted.path).unwrap_or_else(|_| wanted.path.clone());
+        return resolved == wanted_resolved;
+    }
+
+    if same_file::is_same_file(path, &wanted.path).unwrap_or(false) {
+        return true;
+    }
+
+    if let Ok(meta) = path.metadata() {
+        if meta.len() == wanted.size {
+            if let (Ok(p_sha256), Some(wanted_sha256)) = (compute_file_sha256(path), wanted.sha256.as_ref()) {
+                return &p_sha256 == wanted_sha256;
+            }
+        }
+    }
+
+    false
+}
+
+fn is_library_link_with_cache(
+    path: &Path,
+    library_dir: &Path,
+    cached_lib_mod: Option<&ModFile>,
+) -> bool {
     if !path.exists() && !is_symlink(path) {
         return false;
     }
@@ -541,8 +732,15 @@ fn is_library_link(path: &Path, library_dir: &Path) -> bool {
         return false;
     }
 
+    if let Some(lib_mod) = cached_lib_mod {
+        return file_matches_library_mod(path, lib_mod);
+    }
+
     let candidate = library_dir.join(path.file_name().unwrap_or_default());
     if candidate.is_file() {
+        if same_file::is_same_file(path, &candidate).unwrap_or(false) {
+            return true;
+        }
         if let (Ok(m1), Ok(m2)) = (path.metadata(), candidate.metadata()) {
             if m1.len() == m2.len() {
                 if let (Ok(h1), Ok(h2)) = (compute_file_sha256(path), compute_file_sha256(&candidate)) {

@@ -11,11 +11,16 @@ use tauri_app_lib::core::scanners::launchers::{
     guess_loader, guess_minecraft_version, loader_from_coordinate, parse_curseforge_metadata,
     parse_version_metadata,
 };
+use tauri_app_lib::core::network::modrinth::{
+    check_modrinth_connectivity_at_url, is_network_error_message,
+};
+use tauri_app_lib::core::scanners::mod_cache::scan_mods_dir_cached;
 use tauri_app_lib::core::scanners::mod_parser::{
     check_mod_compatibility, parse_mod_jar, scan_mods_dir_parallel, version_matches,
 };
 use tauri_app_lib::core::virtualization::engine::{
-    apply_profile, preview_profile, rollback_last,
+    apply_profile, apply_profile_with_options, get_deployed_mods_info, preview_profile,
+    preview_profile_with_options, rollback_last, RollbackManifest,
 };
 use tauri_app_lib::models::mod_file::{ModDependency, ModMetadata};
 
@@ -576,4 +581,250 @@ fn test_user_data_store_persistence() {
 
     let reloaded_after_delete = load_user_data(Some(&user_data_path));
     assert_eq!(reloaded_after_delete.profiles.len(), 0);
+}
+
+// ============================================================================
+// Phase 4 Tests: Incremental Deploy, Hardlink/Copy Detection, Cache, Network
+// ============================================================================
+
+fn create_dummy_mod_jar(path: &std::path::Path, id: &str, name: &str) -> String {
+    let file = File::create(path).unwrap();
+    let mut zip = ZipWriter::new(file);
+    let options = SimpleFileOptions::default();
+    zip.start_file("fabric.mod.json", options).unwrap();
+    let json = format!(r#"{{"id":"{}","name":"{}","version":"1.0.0"}}"#, id, name);
+    zip.write_all(json.as_bytes()).unwrap();
+    zip.finish().unwrap();
+    parse_mod_jar(path).unwrap().sha256.unwrap()
+}
+
+#[test]
+fn test_virtualization_hardlink_and_copy_no_false_remove() {
+    let temp = tempdir().unwrap();
+    let library_dir = temp.path().join("library");
+    let instance_dir = temp.path().join("instance");
+    let mods_dir = instance_dir.join("mods");
+
+    fs::create_dir_all(&library_dir).unwrap();
+    fs::create_dir_all(&mods_dir).unwrap();
+
+    let lib_hardlink = library_dir.join("sodium.jar");
+    let lib_copy = library_dir.join("lithium.jar");
+    let h_hardlink = create_dummy_mod_jar(&lib_hardlink, "sodium", "Sodium");
+    let h_copy = create_dummy_mod_jar(&lib_copy, "lithium", "Lithium");
+
+    // Deploy one as hardlink and one as exact copy
+    fs::hard_link(&lib_hardlink, mods_dir.join("sodium.jar")).unwrap();
+    fs::copy(&lib_copy, mods_dir.join("lithium.jar")).unwrap();
+
+    let plan = preview_profile(
+        &instance_dir,
+        "Hardlink & Copy Profile",
+        &[h_hardlink, h_copy],
+        &library_dir,
+        Some("26.3"),
+        Some("Fabric"),
+    );
+
+    assert!(plan.errors.is_empty(), "Expected no errors, got: {:?}", plan.errors);
+    assert!(!plan.can_apply, "Already matching hardlink/copy should require no changes");
+    assert_eq!(plan.actions.len(), 2);
+    assert!(plan.actions.iter().all(|a| a.action == "Keep link"));
+}
+
+#[test]
+fn test_virtualization_add_only_new_mode() {
+    let temp = tempdir().unwrap();
+    let library_dir = temp.path().join("library");
+    let instance_dir = temp.path().join("instance");
+    let mods_dir = instance_dir.join("mods");
+    let backup_dir = temp.path().join("backup");
+
+    fs::create_dir_all(&library_dir).unwrap();
+    fs::create_dir_all(&mods_dir).unwrap();
+    fs::create_dir_all(&backup_dir).unwrap();
+
+    let lib_existing_unselected = library_dir.join("old_mod.jar");
+    let lib_existing_selected = library_dir.join("kept_mod.jar");
+    let lib_new_mod = library_dir.join("new_mod.jar");
+
+    let _h_old = create_dummy_mod_jar(&lib_existing_unselected, "old_mod", "Old Mod");
+    let h_kept = create_dummy_mod_jar(&lib_existing_selected, "kept_mod", "Kept Mod");
+    let h_new = create_dummy_mod_jar(&lib_new_mod, "new_mod", "New Mod");
+
+    // Put old_mod (copy), kept_mod (hardlink), and an external unmanaged jar into mods/
+    fs::copy(&lib_existing_unselected, mods_dir.join("old_mod.jar")).unwrap();
+    fs::hard_link(&lib_existing_selected, mods_dir.join("kept_mod.jar")).unwrap();
+    create_dummy_mod_jar(&mods_dir.join("external_custom.jar"), "ext", "External");
+
+    // Preview in add_only_new mode: should NOT remove old_mod.jar, should only create new_mod.jar
+    let plan = preview_profile_with_options(
+        &instance_dir,
+        "Incremental Profile",
+        &[h_kept.clone(), h_new.clone()],
+        &library_dir,
+        Some("26.3"),
+        Some("Fabric"),
+        true,
+        None,
+    );
+
+    assert!(plan.errors.is_empty());
+    assert!(plan.can_apply);
+    assert!(!plan.actions.iter().any(|a| a.action == "Remove link"));
+    assert_eq!(
+        plan.actions.iter().filter(|a| a.action == "Create link").count(),
+        1
+    );
+
+    // Apply in add_only_new mode
+    let res = apply_profile_with_options(
+        &instance_dir,
+        "Incremental Profile",
+        &[h_kept, h_new],
+        &library_dir,
+        Some(&backup_dir),
+        Some("26.3"),
+        Some("Fabric"),
+        true,
+        None,
+    )
+    .unwrap();
+
+    assert!(res.success);
+    assert_eq!(res.created_count, 1);
+    assert_eq!(res.removed_count, 0);
+    assert!(mods_dir.join("old_mod.jar").exists());
+    assert!(mods_dir.join("kept_mod.jar").exists());
+    assert!(mods_dir.join("external_custom.jar").exists());
+    assert!(mods_dir.join("new_mod.jar").exists());
+
+    // Deployed info helper reports all 4 mods
+    let info = get_deployed_mods_info(&instance_dir, Some("26.3"), Some("Fabric"), None);
+    assert_eq!(info.deployed_filenames.len(), 4);
+
+    // Rollback only removes new_mod.jar
+    rollback_last(Some(&backup_dir), Some(&library_dir)).unwrap();
+    assert!(!mods_dir.join("new_mod.jar").exists());
+    assert!(mods_dir.join("old_mod.jar").exists());
+    assert!(mods_dir.join("kept_mod.jar").exists());
+    assert!(mods_dir.join("external_custom.jar").exists());
+}
+
+#[test]
+fn test_virtualization_removed_links_manifest_kind_and_rollback() {
+    let temp = tempdir().unwrap();
+    let library_dir = temp.path().join("library");
+    let instance_dir = temp.path().join("instance");
+    let mods_dir = instance_dir.join("mods");
+    let backup_dir = temp.path().join("backup");
+
+    fs::create_dir_all(&library_dir).unwrap();
+    fs::create_dir_all(&mods_dir).unwrap();
+    fs::create_dir_all(&backup_dir).unwrap();
+
+    let lib_hardlink = library_dir.join("hardlinked.jar");
+    let lib_copy = library_dir.join("copied.jar");
+    create_dummy_mod_jar(&lib_hardlink, "hardlinked", "Hardlinked");
+    create_dummy_mod_jar(&lib_copy, "copied", "Copied");
+
+    fs::hard_link(&lib_hardlink, mods_dir.join("hardlinked.jar")).unwrap();
+    fs::copy(&lib_copy, mods_dir.join("copied.jar")).unwrap();
+
+    // Apply empty profile (full sync) so both managed files are removed
+    let res = apply_profile(
+        &instance_dir,
+        "Empty Profile",
+        &[],
+        &library_dir,
+        Some(&backup_dir),
+        Some("26.3"),
+        Some("Fabric"),
+    )
+    .unwrap();
+
+    assert_eq!(res.removed_count, 2);
+    assert!(!mods_dir.join("hardlinked.jar").exists());
+    assert!(!mods_dir.join("copied.jar").exists());
+
+    let manifest_path = res.manifest_path.unwrap();
+    let manifest: RollbackManifest =
+        serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
+
+    let hl_rec = manifest
+        .removed_links
+        .iter()
+        .find(|r| r.path.ends_with("hardlinked.jar"))
+        .unwrap();
+    let cp_rec = manifest
+        .removed_links
+        .iter()
+        .find(|r| r.path.ends_with("copied.jar"))
+        .unwrap();
+
+    assert_eq!(hl_rec.kind, "hardlink");
+    assert_eq!(cp_rec.kind, "copy");
+
+    // Rollback restores both files
+    rollback_last(Some(&backup_dir), Some(&library_dir)).unwrap();
+    assert!(mods_dir.join("hardlinked.jar").exists());
+    assert!(mods_dir.join("copied.jar").exists());
+}
+
+#[test]
+fn test_mod_cache_reuses_unchanged_jars() {
+    let temp = tempdir().unwrap();
+    let library_dir = temp.path().join("library");
+    let cache_path = temp.path().join("mod_cache.json");
+    fs::create_dir_all(&library_dir).unwrap();
+
+    let expected_hash = create_dummy_mod_jar(&library_dir.join("cached.jar"), "cached", "Cached Mod");
+
+    let first = scan_mods_dir_cached(&library_dir, Some(&cache_path));
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].sha256.as_deref(), Some(expected_hash.as_str()));
+    assert!(cache_path.is_file());
+
+    let second = scan_mods_dir_cached(&library_dir, Some(&cache_path));
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].sha256.as_deref(), Some(expected_hash.as_str()));
+}
+
+#[test]
+fn test_network_connectivity_and_error_classification() {
+    assert!(is_network_error_message("[NETWORK_OFFLINE] Modrinth search request failed"));
+    assert!(is_network_error_message("[NETWORK_TIMEOUT] request timed out"));
+    assert!(!is_network_error_message("Modrinth API error: status 404 Not Found"));
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+
+    // 1. Unreachable local port -> offline = true
+    let closed_port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let closed_url = format!("http://127.0.0.1:{}/", closed_port);
+    let offline_status = rt.block_on(check_modrinth_connectivity_at_url(&closed_url));
+    assert!(!offline_status.reachable);
+    assert!(offline_status.offline);
+
+    // 2. Reachable local mock HTTP 200 server -> reachable = true, offline = false
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            use std::io::Read;
+            let mut buf = [0u8; 512];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        }
+    });
+
+    let ok_url = format!("http://127.0.0.1:{}/", addr.port());
+    let online_status = rt.block_on(check_modrinth_connectivity_at_url(&ok_url));
+    handle.join().unwrap();
+
+    assert!(online_status.reachable);
+    assert!(!online_status.offline);
+    assert!(online_status.error_kind.is_none());
 }

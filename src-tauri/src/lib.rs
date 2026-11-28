@@ -18,14 +18,16 @@ use commands::modpacks::{
     export_modpack_cmd, import_modpack_cmd, inspect_modpack_cmd, list_instance_assets_cmd,
 };
 use commands::modrinth::{
-    check_mod_updates_cmd, download_modrinth_file_cmd, get_project_versions_cmd,
-    search_modrinth_cmd,
+    check_mod_updates_cmd, check_modrinth_connection_cmd, download_modrinth_file_cmd,
+    get_project_versions_cmd, search_modrinth_cmd,
 };
 use commands::profiles::{
     delete_profile_cmd, get_app_data_dir_cmd, load_user_data_cmd, open_path_in_explorer_cmd,
     save_profile_cmd, save_settings_cmd, set_active_profile_cmd, set_mod_tags_cmd,
 };
-use commands::virtualization::{apply_profile_cmd, preview_profile_cmd, rollback_last_cmd};
+use commands::virtualization::{
+    apply_profile_cmd, get_deployed_mods_info_cmd, preview_profile_cmd, rollback_last_cmd,
+};
 
 #[tauri::command]
 fn greet(name: &str) -> String {
@@ -54,6 +56,7 @@ pub fn run() {
             // Virtualization
             preview_profile_cmd,
             apply_profile_cmd,
+            get_deployed_mods_info_cmd,
             rollback_last_cmd,
             // Diagnostics
             list_instance_log_files,
@@ -61,6 +64,7 @@ pub fn run() {
             analyze_crash_logs,
             analyze_raw_log,
             // Modrinth
+            check_modrinth_connection_cmd,
             search_modrinth_cmd,
             get_project_versions_cmd,
             download_modrinth_file_cmd,

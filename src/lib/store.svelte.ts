@@ -4,6 +4,7 @@ import type {
   AppSettings,
   Instance,
   ModFile,
+  ModrinthSearchResult,
   Profile,
   UserDataStore,
   VirtualizationPlan,
@@ -49,6 +50,20 @@ class AppState {
   virtualizationModalOpen = $state<boolean>(false);
   virtualizationPlan = $state<VirtualizationPlan | null>(null);
   virtualizationLoading = $state<boolean>(false);
+  virtualizationProfile = $state<Profile | null>(null);
+  virtualizationAddOnlyNew = $state<boolean>(false);
+
+  // Modrinth Browser Session State (persists across tab switches)
+  modrinthQuery = $state<string>('');
+  modrinthLoader = $state<string>('fabric');
+  modrinthVersion = $state<string>('26.3');
+  modrinthResults = $state<ModrinthSearchResult[]>([]);
+  modrinthTotalHits = $state<number>(0);
+  modrinthPage = $state<number>(1);
+  modrinthInitialized = $state<boolean>(false);
+  modrinthIsSearching = $state<boolean>(false);
+  modrinthIsOffline = $state<boolean>(false);
+  modrinthError = $state<string | null>(null);
 
   // Notifications
   toasts = $state<Toast[]>([]);
@@ -245,13 +260,45 @@ class AppState {
     }
   }
 
+  async openVirtualizationPreview(profile: Profile, addOnlyNew: boolean = this.virtualizationAddOnlyNew) {
+    const instancePath = profile.instance_path || this.selectedInstance?.path;
+    if (!instancePath) {
+      this.showToast(i18n.t('Please link an environment/instance to this profile first.'), 'error');
+      return;
+    }
+
+    const libraryDir = this.userData.settings.library_dir || './mods_library';
+    this.virtualizationProfile = profile;
+    this.virtualizationAddOnlyNew = addOnlyNew;
+    this.virtualizationLoading = true;
+    this.virtualizationModalOpen = true;
+
+    try {
+      const plan = await api.previewProfile(
+        instancePath,
+        profile.name,
+        profile.enabled_mod_hashes,
+        libraryDir,
+        profile.minecraft_version,
+        profile.loader,
+        addOnlyNew
+      );
+      this.virtualizationPlan = plan;
+    } catch (e: any) {
+      this.showToast(`${i18n.t('Preview failed')}: ${e?.message || e}`, 'error');
+      this.virtualizationModalOpen = false;
+    } finally {
+      this.virtualizationLoading = false;
+    }
+  }
+
   async createNewProfile(name: string, instance?: Instance | null) {
     const newProf: Profile = {
       id: '',
       name: name.trim() || 'New Profile',
       instance_id: instance?.id || null,
       instance_path: instance?.path || null,
-      minecraft_version: instance?.minecraft_version || '1.20.1',
+      minecraft_version: instance?.minecraft_version || '26.3',
       loader: instance?.loader || 'Fabric',
       loader_version: instance?.loader_version || null,
       enabled_mod_hashes: [],

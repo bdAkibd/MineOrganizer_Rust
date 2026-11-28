@@ -1,7 +1,7 @@
 <script lang="ts">
   import { appState } from '$lib/store.svelte';
   import { t } from '$lib/i18n.svelte';
-  import { exportModpack, previewProfile, getAppDataDir, openPathInExplorer } from '$lib/api';
+  import { exportModpack, getAppDataDir, openPathInExplorer } from '$lib/api';
   import type { Profile } from '$lib/types';
   import {
     FolderHeart,
@@ -109,33 +109,7 @@
   }
 
   async function handleDeploy(prof: Profile) {
-    const instancePath = prof.instance_path || appState.selectedInstance?.path;
-    if (!instancePath) {
-      appState.showToast('Link an instance to this profile first', 'error');
-      return;
-    }
-
-    const libraryDir = appState.userData.settings.library_dir || './mods_library';
-
-    appState.virtualizationLoading = true;
-    appState.virtualizationModalOpen = true;
-
-    try {
-      const plan = await previewProfile(
-        instancePath,
-        prof.name,
-        prof.enabled_mod_hashes,
-        libraryDir,
-        prof.minecraft_version,
-        prof.loader
-      );
-      appState.virtualizationPlan = plan;
-    } catch (e: any) {
-      appState.showToast(`Preview failed: ${e?.message || e}`, 'error');
-      appState.virtualizationModalOpen = false;
-    } finally {
-      appState.virtualizationLoading = false;
-    }
+    await appState.openVirtualizationPreview(prof);
   }
 </script>
 
@@ -245,7 +219,7 @@
                 </div>
                 <div class="p-2.5 rounded-lg bg-zinc-900/70 border border-zinc-800">
                   <span class="text-zinc-500 text-[10px] uppercase block">{t('Game Version')}</span>
-                  <span class="font-mono font-bold text-violet-300 text-sm">{prof.minecraft_version || '1.20.1'} ({prof.loader || 'Fabric'})</span>
+                  <span class="font-mono font-bold text-violet-300 text-sm">{prof.minecraft_version || '26.3'} ({prof.loader || 'Fabric'})</span>
                 </div>
               </div>
 
@@ -333,7 +307,7 @@
           <span class="block text-[11px] font-semibold text-zinc-400 uppercase mb-1">{t('Profile Name')}</span>
           <input
             type="text"
-            placeholder={t('e.g. Fabric 1.20.1 Client')}
+            placeholder={t('e.g. Fabric 26.3 Client')}
             bind:value={newProfileName}
             class="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-violet-500"
           />

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { appState } from '$lib/store.svelte';
   import { t } from '$lib/i18n.svelte';
-  import { previewProfile, rollbackLast } from '$lib/api';
+  import { rollbackLast } from '$lib/api';
   import {
     Play,
     RotateCcw,
@@ -24,37 +24,11 @@
   async function handleDeployProfile() {
     const prof = appState.activeProfile;
     if (!prof) {
-      appState.showToast('Select an active profile first.', 'info');
+      appState.showToast(t('Select an active profile first.'), 'info');
       return;
     }
 
-    const instancePath = prof.instance_path || appState.selectedInstance?.path;
-    if (!instancePath) {
-      appState.showToast('Please link an environment/instance to this profile first.', 'error');
-      return;
-    }
-
-    const libraryDir = appState.userData.settings.library_dir || './mods_library';
-
-    appState.virtualizationLoading = true;
-    appState.virtualizationModalOpen = true;
-
-    try {
-      const plan = await previewProfile(
-        instancePath,
-        prof.name,
-        prof.enabled_mod_hashes,
-        libraryDir,
-        prof.minecraft_version,
-        prof.loader
-      );
-      appState.virtualizationPlan = plan;
-    } catch (e: any) {
-      appState.showToast(`Virtualization preview failed: ${e?.message || e}`, 'error');
-      appState.virtualizationModalOpen = false;
-    } finally {
-      appState.virtualizationLoading = false;
-    }
+    await appState.openVirtualizationPreview(prof);
   }
 
   async function handleRollback() {

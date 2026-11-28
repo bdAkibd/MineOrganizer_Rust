@@ -1,7 +1,7 @@
 <script lang="ts">
   import { appState } from '$lib/store.svelte';
   import { t } from '$lib/i18n.svelte';
-  import { checkModUpdates } from '$lib/api';
+  import { checkModUpdates, isNetworkError } from '$lib/api';
   import {
     X,
     Boxes,
@@ -52,13 +52,17 @@
       const updates = await checkModUpdates(hashes);
       if (updates.length > 0) {
         const up = updates[0];
-        updateChangelog = `New Version Available: ${up.new_version_number}\n${up.changelog}`;
-        appState.showToast(`Found update: ${up.new_version_number}`, 'success');
+        updateChangelog = `${t('New Version Available')}: ${up.new_version_number}\n${up.changelog}`;
+        appState.showToast(`${t('Found update')}: ${up.new_version_number}`, 'success');
       } else {
-        appState.showToast('You already have the latest version!', 'info');
+        appState.showToast(t('You already have the latest version!'), 'info');
       }
     } catch (e: any) {
-      appState.showToast(`Update check failed: ${e?.message || e}`, 'error');
+      if (isNetworkError(e)) {
+        appState.showToast(t('No internet connection or Modrinth is unreachable.'), 'error');
+      } else {
+        appState.showToast(`${t('Error checking for updates.')} ${e?.message || e}`, 'error');
+      }
     } finally {
       isCheckingUpdates = false;
     }

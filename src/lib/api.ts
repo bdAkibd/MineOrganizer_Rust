@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type {
   AppSettings,
   CrashAnalysis,
+  DeployedModsInfo,
   Instance,
   InstanceAssets,
   ModFile,
@@ -9,6 +10,7 @@ import type {
   ModpackExportReport,
   ModpackImportResult,
   ModpackInspectResult,
+  ModrinthConnectivityStatus,
   ModrinthSearchResponse,
   ModrinthSearchResult,
   ModrinthVersion,
@@ -119,7 +121,8 @@ export async function previewProfile(
   desiredHashes: string[],
   libraryDir: string,
   mcVersion?: string | null,
-  loader?: string | null
+  loader?: string | null,
+  addOnlyNew: boolean = false
 ): Promise<VirtualizationPlan> {
   return invoke<VirtualizationPlan>('preview_profile_cmd', {
     instancePath,
@@ -128,6 +131,7 @@ export async function previewProfile(
     libraryDir,
     mcVersion: mcVersion || null,
     loader: loader || null,
+    addOnlyNew,
   });
 }
 
@@ -138,7 +142,8 @@ export async function applyProfile(
   libraryDir: string,
   backupDir?: string | null,
   mcVersion?: string | null,
-  loader?: string | null
+  loader?: string | null,
+  addOnlyNew: boolean = false
 ): Promise<VirtualizationResult> {
   return invoke<VirtualizationResult>('apply_profile_cmd', {
     instancePath,
@@ -146,6 +151,19 @@ export async function applyProfile(
     desiredHashes,
     libraryDir,
     backupDir: backupDir || null,
+    mcVersion: mcVersion || null,
+    loader: loader || null,
+    addOnlyNew,
+  });
+}
+
+export async function getDeployedModsInfo(
+  instancePath: string,
+  mcVersion?: string | null,
+  loader?: string | null
+): Promise<DeployedModsInfo> {
+  return invoke<DeployedModsInfo>('get_deployed_mods_info_cmd', {
+    instancePath,
     mcVersion: mcVersion || null,
     loader: loader || null,
   });
@@ -203,6 +221,22 @@ export async function analyzeRawLog(
 // ============================================================================
 // Modrinth Network Client
 // ============================================================================
+
+export function isNetworkError(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error || '')).toUpperCase();
+  return (
+    msg.includes('[NETWORK_OFFLINE]') ||
+    msg.includes('[NETWORK_TIMEOUT]') ||
+    msg.includes('NETWORK UNREACHABLE') ||
+    msg.includes('TIMED OUT') ||
+    msg.includes('FAILED TO FETCH') ||
+    msg.includes('DNS ERROR')
+  );
+}
+
+export async function checkModrinthConnection(): Promise<ModrinthConnectivityStatus> {
+  return invoke<ModrinthConnectivityStatus>('check_modrinth_connection_cmd');
+}
 
 export async function searchModrinth(
   query: string,

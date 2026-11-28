@@ -104,6 +104,19 @@ export interface VirtualizationResult {
   manifest_path?: string | null;
 }
 
+export interface DeployedModsInfo {
+  mods_dir?: string | null;
+  deployed_filenames: string[];
+  deployed_hashes: string[];
+}
+
+export interface ModrinthConnectivityStatus {
+  reachable: boolean;
+  offline: boolean;
+  error_kind?: string | null;
+  message?: string | null;
+}
+
 export interface CrashAnalysis {
   file_path: string;
   file_type: string;

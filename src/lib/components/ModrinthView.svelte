@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { appState } from '$lib/store.svelte';
   import { t } from '$lib/i18n.svelte';
   import {
+    checkModrinthConnection,
     downloadModrinthFile,
     getProjectVersions,
+    isNetworkError,
     searchModrinth,
   } from '$lib/api';
   import type { ModrinthSearchResult, ModrinthVersion } from '$lib/types';
@@ -13,33 +16,26 @@
     Search,
     Store,
     Download,
-    Check,
     Layers,
     X,
     ExternalLink,
-    Filter,
     ChevronLeft,
     ChevronRight,
     Zap,
     Loader2,
+    WifiOff,
+    RefreshCw,
   } from '@lucide/svelte';
 
-  let query = $state('');
-  let loaderFilter = $state('fabric');
-  let versionFilter = $state('1.20.1');
-  let isSearching = $state(false);
-  let searchResults = $state<ModrinthSearchResult[]>([]);
-  let totalHits = $state(0);
-  let currentPage = $state(1);
   const pageSize = 24;
 
   let resultsContainer = $state<HTMLDivElement | null>(null);
 
-  let totalPages = $derived(Math.max(1, Math.ceil(totalHits / pageSize)));
+  let totalPages = $derived(Math.max(1, Math.ceil(appState.modrinthTotalHits / pageSize)));
 
   let visiblePages = $derived.by<(number | string)[]>(() => {
     const total = totalPages;
-    const cur = currentPage;
+    const cur = appState.modrinthPage;
     if (total <= 7) {
       return Array.from({ length: total }, (_, i) => i + 1);
     }
@@ -56,6 +52,7 @@
   let selectedProject = $state<ModrinthSearchResult | null>(null);
   let projectVersions = $state<ModrinthVersion[]>([]);
   let isLoadingVersions = $state(false);
+  let versionsError = $state<string | null>(null);
   let downloadingVersionId = $state<string | null>(null);
   let downloadingProjectIds = $state<string[]>([]);
 
@@ -65,7 +62,11 @@
 
     try {
       // 1. Fetch versions for current filters
-      let versions = await getProjectVersions(project.project_id, loaderFilter, versionFilter);
+      let versions = await getProjectVersions(
+        project.project_id,
+        appState.modrinthLoader,
+        appState.modrinthVersion
+      );
 
       // If no versions match current strict filters, fallback to 'all'
       if (!versions || versions.length === 0) {
@@ -93,7 +94,11 @@
       );
       await appState.refreshLibraryMods();
     } catch (e: any) {
-      appState.showToast(`Download failed: ${e?.message || e}`, 'error');
+      if (isNetworkError(e)) {
+        appState.showToast(t('No internet connection or Modrinth is unreachable.'), 'error');
+      } else {
+        appState.showToast(`${t('Download failed')}: ${e?.message || e}`, 'error');
+      }
     } finally {
       downloadingProjectIds = downloadingProjectIds.filter((id) => id !== project.project_id);
     }
@@ -124,23 +129,58 @@
     ]);
   }
 
-  async function handleSearch(newPage: number = 1) {
-    currentPage = newPage;
-    isSearching = true;
+  async function handleSearch(newPage: number = 1, checkConnectivityFirst: boolean = false) {
+    if (appState.modrinthIsSearching) return;
+
+    appState.modrinthPage = newPage;
+    appState.modrinthIsSearching = true;
+    appState.modrinthError = null;
+    appState.modrinthIsOffline = false;
+
     try {
+      if (checkConnectivityFirst) {
+        const status = await checkModrinthConnection();
+        if (!status.reachable) {
+          appState.modrinthIsOffline = status.offline;
+          appState.modrinthError = status.offline
+            ? t('No internet connection or Modrinth is unreachable.')
+            : status.message || t('Error connecting to Modrinth');
+          appState.modrinthInitialized = true;
+          return;
+        }
+      }
+
       const offset = (newPage - 1) * pageSize;
-      const res = await searchModrinth(query, loaderFilter, versionFilter, pageSize, offset);
-      searchResults = res.hits;
-      totalHits = res.total_hits;
+      const res = await searchModrinth(
+        appState.modrinthQuery,
+        appState.modrinthLoader,
+        appState.modrinthVersion,
+        pageSize,
+        offset
+      );
+      appState.modrinthResults = res.hits;
+      appState.modrinthTotalHits = res.total_hits;
+      appState.modrinthError = null;
+      appState.modrinthIsOffline = false;
+      appState.modrinthInitialized = true;
     } catch (e: any) {
-      appState.showToast(`Search failed: ${e?.message || e}`, 'error');
+      const offline = isNetworkError(e);
+      appState.modrinthIsOffline = offline;
+      appState.modrinthError = offline
+        ? t('No internet connection or Modrinth is unreachable.')
+        : `${t('Error connecting to Modrinth')}: ${e?.message || e}`;
+      appState.modrinthInitialized = true;
     } finally {
-      isSearching = false;
+      appState.modrinthIsSearching = false;
     }
   }
 
+  async function handleRetry() {
+    await handleSearch(appState.modrinthPage || 1, true);
+  }
+
   async function handlePageChange(newPage: number) {
-    if (newPage < 1 || newPage > totalPages || newPage === currentPage) return;
+    if (newPage < 1 || newPage > totalPages || newPage === appState.modrinthPage) return;
     await handleSearch(newPage);
     if (resultsContainer) {
       resultsContainer.scrollTo({ top: 0, behavior: 'smooth' });
@@ -150,12 +190,19 @@
   async function handleOpenVersions(project: ModrinthSearchResult) {
     selectedProject = project;
     isLoadingVersions = true;
+    versionsError = null;
     projectVersions = [];
     try {
-      const versions = await getProjectVersions(project.project_id, loaderFilter, versionFilter);
+      const versions = await getProjectVersions(
+        project.project_id,
+        appState.modrinthLoader,
+        appState.modrinthVersion
+      );
       projectVersions = versions;
     } catch (e: any) {
-      appState.showToast(`Failed to load versions: ${e?.message || e}`, 'error');
+      versionsError = isNetworkError(e)
+        ? t('No internet connection or Modrinth is unreachable.')
+        : `${t('Error loading versions')}: ${e?.message || e}`;
     } finally {
       isLoadingVersions = false;
     }
@@ -164,7 +211,7 @@
   async function handleDownload(ver: ModrinthVersion) {
     const file = ver.files.find((f) => f.primary) || ver.files[0];
     if (!file) {
-      appState.showToast('No downloadable files in this version', 'error');
+      appState.showToast(t('No downloadable file in latest version'), 'error');
       return;
     }
 
@@ -173,19 +220,23 @@
 
     try {
       await downloadModrinthFile(file.url, file.filename, libDir);
-      appState.showToast(`Downloaded "${file.filename}" to library!`, 'success');
+      appState.showToast(`${t('Downloaded')} "${file.filename}"!`, 'success');
       await appState.refreshLibraryMods();
     } catch (e: any) {
-      appState.showToast(`Download failed: ${e?.message || e}`, 'error');
+      if (isNetworkError(e)) {
+        appState.showToast(t('No internet connection or Modrinth is unreachable.'), 'error');
+      } else {
+        appState.showToast(`${t('Download failed')}: ${e?.message || e}`, 'error');
+      }
     } finally {
       downloadingVersionId = null;
     }
   }
 
-  // Initial search
-  $effect(() => {
-    if (searchResults.length === 0 && !isSearching) {
-      handleSearch(1);
+  // Initial search only once per session (preserved across tab switches)
+  onMount(() => {
+    if (!appState.modrinthInitialized && !appState.modrinthIsSearching) {
+      handleSearch(appState.modrinthPage || 1, true);
     }
   });
 </script>
@@ -199,7 +250,7 @@
         <input
           type="text"
           placeholder={t('Search Modrinth mods...')}
-          bind:value={query}
+          bind:value={appState.modrinthQuery}
           onkeydown={(e) => e.key === 'Enter' && handleSearch(1)}
           class="w-full pl-9 pr-3 py-2 bg-zinc-900 border border-zinc-700/80 rounded-lg text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-violet-500"
         />
@@ -207,17 +258,17 @@
 
       <button
         onclick={() => handleSearch(1)}
-        disabled={isSearching}
-        class="px-4 py-2 bg-violet-600 hover:bg-violet-500 text-white rounded-lg text-xs font-semibold transition-colors shrink-0 shadow-md shadow-violet-950/40"
+        disabled={appState.modrinthIsSearching}
+        class="px-4 py-2 bg-violet-600 hover:bg-violet-500 text-white rounded-lg text-xs font-semibold transition-colors shrink-0 shadow-md shadow-violet-950/40 disabled:opacity-60"
       >
-        {isSearching ? t('Searching...') : t('Search')}
+        {appState.modrinthIsSearching ? t('Searching...') : t('Search')}
       </button>
     </div>
 
     <!-- Filter dropdowns -->
     <div class="flex items-center gap-2">
       <select
-        bind:value={loaderFilter}
+        bind:value={appState.modrinthLoader}
         onchange={() => handleSearch(1)}
         class="bg-zinc-900 border border-zinc-700 text-xs text-zinc-300 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-500"
       >
@@ -229,15 +280,40 @@
       </select>
 
       <MinecraftVersionSelect
-        bind:value={versionFilter}
+        bind:value={appState.modrinthVersion}
         onchange={() => handleSearch(1)}
       />
     </div>
   </div>
 
-  <!-- Results Grid -->
+  <!-- Results Grid / Offline State -->
   <div bind:this={resultsContainer} class="flex-1 overflow-y-auto p-6">
-    {#if searchResults.length === 0 && !isSearching}
+    {#if appState.modrinthError && !appState.modrinthIsSearching}
+      <div class="h-72 flex flex-col items-center justify-center text-center p-8 text-zinc-300">
+        <div class="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 mb-4">
+          <WifiOff class="w-7 h-7" />
+        </div>
+        <h4 class="text-sm font-semibold text-zinc-100 mb-1.5">
+          {appState.modrinthIsOffline ? t('Offline Mode') : t('Error connecting to Modrinth')}
+        </h4>
+        <p class="text-xs text-zinc-400 max-w-md mb-5">
+          {appState.modrinthError}
+        </p>
+        <button
+          type="button"
+          onclick={handleRetry}
+          class="flex items-center gap-2 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition-colors shadow-md shadow-violet-950/40"
+        >
+          <RefreshCw class="w-3.5 h-3.5" />
+          <span>{t('Retry')}</span>
+        </button>
+      </div>
+    {:else if appState.modrinthIsSearching && appState.modrinthResults.length === 0}
+      <div class="h-64 flex flex-col items-center justify-center text-center p-8 text-zinc-400">
+        <Loader2 class="w-8 h-8 text-violet-400 animate-spin mb-3" />
+        <p class="text-xs text-zinc-400">{t('Searching...')}</p>
+      </div>
+    {:else if appState.modrinthResults.length === 0 && !appState.modrinthIsSearching}
       <div class="h-64 flex flex-col items-center justify-center text-center p-8 text-zinc-400">
         <Store class="w-12 h-12 text-zinc-600 mb-3" />
         <h4 class="text-sm font-semibold text-zinc-300 mb-1">{t('No results found')}</h4>
@@ -245,7 +321,7 @@
       </div>
     {:else}
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {#each searchResults as item}
+        {#each appState.modrinthResults as item}
           {@const isQuickDownloading = downloadingProjectIds.includes(item.project_id)}
           <div
             role="article"
@@ -339,16 +415,16 @@
   </div>
 
   <!-- Pagination Bar -->
-  {#if totalHits > 0}
+  {#if appState.modrinthTotalHits > 0 && !appState.modrinthError}
     <div class="px-6 py-3 border-t border-[#27272a]/60 bg-[#0c0d10]/80 flex flex-wrap items-center justify-between gap-3 shrink-0 select-none">
       <div class="text-xs text-zinc-400 font-mono">
-        {t('Showing')} <span class="text-zinc-200 font-bold">{Math.min((currentPage - 1) * pageSize + 1, totalHits)}</span>–<span class="text-zinc-200 font-bold">{Math.min(currentPage * pageSize, totalHits)}</span> {t('of')} <span class="text-zinc-200 font-bold">{totalHits.toLocaleString()}</span> {t('mods')}
+        {t('Showing')} <span class="text-zinc-200 font-bold">{Math.min((appState.modrinthPage - 1) * pageSize + 1, appState.modrinthTotalHits)}</span>–<span class="text-zinc-200 font-bold">{Math.min(appState.modrinthPage * pageSize, appState.modrinthTotalHits)}</span> {t('of')} <span class="text-zinc-200 font-bold">{appState.modrinthTotalHits.toLocaleString()}</span> {t('mods')}
       </div>
 
       <div class="flex items-center gap-1.5">
         <button
-          onclick={() => handlePageChange(currentPage - 1)}
-          disabled={currentPage <= 1 || isSearching}
+          onclick={() => handlePageChange(appState.modrinthPage - 1)}
+          disabled={appState.modrinthPage <= 1 || appState.modrinthIsSearching}
           class="p-1.5 rounded-lg border border-zinc-700/60 text-zinc-300 hover:bg-zinc-800 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
           title={t('Previous page')}
         >
@@ -361,8 +437,8 @@
           {:else}
             <button
               onclick={() => handlePageChange(Number(p))}
-              disabled={isSearching}
-              class="min-w-8 h-8 px-2 rounded-lg text-xs font-mono font-semibold transition-all {currentPage === p
+              disabled={appState.modrinthIsSearching}
+              class="min-w-8 h-8 px-2 rounded-lg text-xs font-mono font-semibold transition-all {appState.modrinthPage === p
                 ? 'bg-violet-600 text-white shadow-md shadow-violet-950/40'
                 : 'border border-zinc-700/60 text-zinc-300 hover:bg-zinc-800'}"
             >
@@ -372,8 +448,8 @@
         {/each}
 
         <button
-          onclick={() => handlePageChange(currentPage + 1)}
-          disabled={currentPage >= totalPages || isSearching}
+          onclick={() => handlePageChange(appState.modrinthPage + 1)}
+          disabled={appState.modrinthPage >= totalPages || appState.modrinthIsSearching}
           class="p-1.5 rounded-lg border border-zinc-700/60 text-zinc-300 hover:bg-zinc-800 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
           title={t('Next page')}
         >
@@ -416,75 +492,21 @@
     <div class="flex-1 overflow-y-auto p-6 space-y-3">
       {#if isLoadingVersions}
         <div class="p-8 text-center text-zinc-400">{t('Loading versions...')}</div>
-      {:else if projectVersions.length === 0}
-        <div class="p-8 text-center text-zinc-400">{t('No versions found for selected filters.')}</div>
-      {:else}
-        {#each projectVersions as ver}
-          {@const isDownloading = downloadingVersionId === ver.version_id}
-          <div class="p-4 rounded-xl bg-zinc-900/60 border border-zinc-800 space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="font-bold text-zinc-100 text-xs font-mono">{ver.name || ver.version_number}</span>
-              <span class="text-[10px] font-mono text-zinc-500">{ver.version_number}</span>
-            </div>
-
-            <div class="flex flex-wrap gap-1 text-[10px]">
-              {#each ver.game_versions as gv}
-                <span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 font-mono">{gv}</span>
-              {/each}
-              {#each ver.loaders as ldr}
-                <span class="px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-300">{ldr}</span>
-              {/each}
-            </div>
-
-            <div class="pt-2 flex justify-end">
-              <button
-                onclick={() => handleDownload(ver)}
-                disabled={isDownloading}
-                class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white transition-all shadow-sm"
-              >
-                <Download class="w-3.5 h-3.5 {isDownloading ? 'animate-bounce' : ''}" />
-                <span>{isDownloading ? t('Downloading...') : t('Download to Library')}</span>
-              </button>
-            </div>
+      {:else if versionsError}
+        <div class="p-6 rounded-xl bg-amber-500/10 border border-amber-500/30 text-center space-y-3">
+          <div class="flex justify-center text-amber-400">
+            <WifiOff class="w-6 h-6" />
           </div>
-        {/each}
-      {/if}
-    </div>
-  </div>
-{/if}
-
-<!-- Drawer: Versions for Selected Project -->
-{#if selectedProject}
-  <button
-    type="button"
-    aria-label="Close version selector"
-    class="fixed inset-0 bg-black/50 backdrop-blur-xs z-30 transition-opacity w-full h-full border-0 cursor-default"
-    onclick={() => (selectedProject = null)}
-  ></button>
-
-  <div class="fixed inset-y-0 right-0 w-full max-w-lg bg-[#0c0d10] border-l border-[#27272a] shadow-2xl z-40 flex flex-col text-xs text-zinc-300">
-    <div class="h-16 px-6 border-b border-[#27272a] flex items-center justify-between shrink-0 bg-[#09090b]/40">
-      <div class="flex items-center gap-3 truncate">
-        {#if selectedProject.icon_url}
-          <img src={selectedProject.icon_url} alt="" class="w-8 h-8 rounded-lg object-contain bg-zinc-800 shrink-0" />
-        {/if}
-        <div class="truncate">
-          <h3 class="font-bold text-sm text-zinc-100 truncate">{selectedProject.title}</h3>
-          <p class="text-[11px] text-zinc-500 font-mono">{t('Releases & Versions')}</p>
+          <p class="text-xs text-amber-200">{versionsError}</p>
+          <button
+            type="button"
+            onclick={() => selectedProject && handleOpenVersions(selectedProject)}
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition-colors"
+          >
+            <RefreshCw class="w-3.5 h-3.5" />
+            <span>{t('Retry')}</span>
+          </button>
         </div>
-      </div>
-
-      <button
-        onclick={() => (selectedProject = null)}
-        class="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition-colors"
-      >
-        <X class="w-4 h-4" />
-      </button>
-    </div>
-
-    <div class="flex-1 overflow-y-auto p-6 space-y-3">
-      {#if isLoadingVersions}
-        <div class="p-8 text-center text-zinc-400">{t('Loading versions...')}</div>
       {:else if projectVersions.length === 0}
         <div class="p-8 text-center text-zinc-400">{t('No versions found for selected filters.')}</div>
       {:else}

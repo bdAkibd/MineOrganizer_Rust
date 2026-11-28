@@ -137,7 +137,7 @@
       </div>
       <div class="text-[10px] text-zinc-400 flex items-center justify-between px-1">
         <span>{t('Game Version')}:</span>
-        <span class="font-mono text-zinc-300 font-semibold">{current.minecraft_version || '1.20.1'}</span>
+        <span class="font-mono text-zinc-300 font-semibold">{current.minecraft_version || '26.3'}</span>
       </div>
     {/if}
   </div>

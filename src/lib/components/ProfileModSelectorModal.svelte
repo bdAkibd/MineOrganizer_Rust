@@ -1,30 +1,28 @@
 <script lang="ts">
   import { appState } from '$lib/store.svelte';
   import { t } from '$lib/i18n.svelte';
-  import { listInstanceAssets } from '$lib/api';
+  import { getDeployedModsInfo, listInstanceAssets } from '$lib/api';
   import type { InstanceAssets, ModFile, Profile } from '$lib/types';
   import {
     X,
     Search,
-    Check,
     Boxes,
     SlidersHorizontal,
-    CheckSquare,
-    Square,
-    CheckCircle2,
-    XCircle,
-    Server,
     Palette,
     Sun,
     Map,
-    Folder,
+    Play,
   } from '@lucide/svelte';
 
   let { profile, onclose }: { profile: Profile; onclose: () => void } = $props();
 
   let activeTab = $state<'mods' | 'resourcepacks' | 'shaderpacks' | 'saves'>('mods');
   let searchQuery = $state('');
-  let filterMode = $state<'all' | 'enabled' | 'disabled'>('all');
+  let filterMode = $state<'all' | 'enabled' | 'disabled' | 'deployed' | 'new'>('all');
+
+  let deployedHashesSet = $state<Set<string>>(new Set());
+  let deployedFilenamesSet = $state<Set<string>>(new Set());
+  let hasInstanceTarget = $derived(Boolean(profile.instance_path || appState.selectedInstance?.path));
 
   let assets = $state<InstanceAssets>({
     resourcepacks: [],
@@ -33,6 +31,7 @@
   });
 
   $effect(() => {
+    const targetPath = profile.instance_path || appState.selectedInstance?.path;
     if (profile.instance_path) {
       listInstanceAssets(profile.instance_path)
         .then((res) => {
@@ -40,19 +39,52 @@
         })
         .catch((e) => console.warn('Could not list instance assets', e));
     }
+    if (targetPath) {
+      getDeployedModsInfo(targetPath, profile.minecraft_version, profile.loader)
+        .then((info) => {
+          deployedHashesSet = new Set(info.deployed_hashes);
+          deployedFilenamesSet = new Set(info.deployed_filenames.map((f) => f.toLowerCase()));
+        })
+        .catch((e) => console.warn('Could not inspect deployed mods', e));
+    } else {
+      deployedHashesSet = new Set();
+      deployedFilenamesSet = new Set();
+    }
   });
 
   let enabledHashesSet = $derived(new Set(profile.enabled_mod_hashes));
   let enabledRpsSet = $derived(new Set(profile.enabled_resourcepack_hashes || []));
   let enabledSpsSet = $derived(new Set(profile.enabled_shaderpack_hashes || []));
 
+  function isModDeployedInFolder(mod: ModFile): boolean {
+    const hash = mod.sha256 || mod.sha1;
+    return (
+      deployedHashesSet.has(hash) ||
+      deployedFilenamesSet.has(mod.file_name.toLowerCase())
+    );
+  }
+
+  let deployedInProfileCount = $derived.by(() => {
+    return appState.libraryMods.filter((m) => isModDeployedInFolder(m)).length;
+  });
+
+  let newSelectedCount = $derived.by(() => {
+    return appState.libraryMods.filter((m) => {
+      const hash = m.sha256 || m.sha1;
+      return enabledHashesSet.has(hash) && !isModDeployedInFolder(m);
+    }).length;
+  });
+
   let filteredMods = $derived.by<ModFile[]>(() => {
     return appState.libraryMods.filter((mod) => {
       const hash = mod.sha256 || mod.sha1;
       const isEnabled = enabledHashesSet.has(hash);
+      const isDeployed = isModDeployedInFolder(mod);
 
       if (filterMode === 'enabled' && !isEnabled) return false;
       if (filterMode === 'disabled' && isEnabled) return false;
+      if (filterMode === 'deployed' && !isDeployed) return false;
+      if (filterMode === 'new' && isDeployed) return false;
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -185,12 +217,17 @@
     }
   }
 
+  async function handleDeployNewOnly() {
+    onclose();
+    await appState.openVirtualizationPreview(profile, true);
+  }
+
   function getModStatusBadge(mod: ModFile) {
     if (mod.metadata.kind === 'Plugin') {
       return { label: 'Server plugin', color: 'bg-blue-500/10 text-blue-400 border-blue-500/30' };
     }
     const loader = profile.loader || 'Fabric';
-    const mc = profile.minecraft_version || '1.20.1';
+    const mc = profile.minecraft_version || '26.3';
 
     const modLoaders = mod.metadata.loaders.map((l) => l.toLowerCase());
     if (modLoaders.length > 0 && !modLoaders.includes(loader.toLowerCase())) {
@@ -222,7 +259,7 @@
   aria-modal="true"
   tabindex="-1"
   onkeydown={(e) => e.stopPropagation()}
-  class="fixed inset-4 md:inset-x-auto md:top-10 md:bottom-10 md:w-[760px] mx-auto z-50 bg-[#121316] border border-zinc-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-xs text-zinc-300"
+  class="fixed inset-4 md:inset-x-auto md:top-10 md:bottom-10 md:w-[780px] mx-auto z-50 bg-[#121316] border border-zinc-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-xs text-zinc-300"
   onclick={(e) => e.stopPropagation()}
 >
   <!-- Header -->
@@ -235,11 +272,14 @@
         <h3 class="font-bold text-sm text-zinc-100 flex items-center gap-2">
           <span>{profile.name}</span>
           <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30">
-            {profile.minecraft_version || '1.20.1'} · {profile.loader || 'Fabric'}
+            {profile.minecraft_version || '26.3'} · {profile.loader || 'Fabric'}
           </span>
         </h3>
         <p class="text-[11px] text-zinc-400">
           {profile.enabled_mod_hashes.length} {t('mods')}, {profile.enabled_resourcepack_hashes?.length || 0} {t('resourcepacks')}, {profile.enabled_shaderpack_hashes?.length || 0} {t('shaders')}
+          {#if hasInstanceTarget}
+            · {deployedInProfileCount} {t('In mods/')} · {newSelectedCount} {t('New')}
+          {/if}
         </p>
       </div>
     </div>
@@ -312,7 +352,7 @@
         </div>
 
         <!-- Filter Buttons -->
-        <div class="flex items-center gap-1 bg-zinc-900 p-0.5 rounded-lg border border-zinc-800">
+        <div class="flex items-center gap-1 bg-zinc-900 p-0.5 rounded-lg border border-zinc-800 flex-wrap">
           <button
             onclick={() => (filterMode = 'all')}
             class="px-2 py-1 rounded-md text-[11px] font-medium transition-colors {filterMode === 'all' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-zinc-200'}"
@@ -331,6 +371,20 @@
           >
             {t('Disabled')}
           </button>
+          {#if hasInstanceTarget}
+            <button
+              onclick={() => (filterMode = 'deployed')}
+              class="px-2 py-1 rounded-md text-[11px] font-medium transition-colors {filterMode === 'deployed' ? 'bg-sky-600 text-white' : 'text-zinc-400 hover:text-zinc-200'}"
+            >
+              {t('In mods/')}
+            </button>
+            <button
+              onclick={() => (filterMode = 'new')}
+              class="px-2 py-1 rounded-md text-[11px] font-medium transition-colors {filterMode === 'new' ? 'bg-emerald-600 text-white' : 'text-zinc-400 hover:text-zinc-200'}"
+            >
+              {t('New')}
+            </button>
+          {/if}
         </div>
       {/if}
 
@@ -364,6 +418,7 @@
         {#each filteredMods as mod}
           {@const hash = mod.sha256 || mod.sha1}
           {@const isEnabled = enabledHashesSet.has(hash)}
+          {@const isDeployed = hasInstanceTarget && isModDeployedInFolder(mod)}
           {@const badge = getModStatusBadge(mod)}
 
           <div
@@ -407,6 +462,18 @@
             </div>
 
             <div class="flex items-center gap-2 shrink-0">
+              {#if hasInstanceTarget}
+                {#if isDeployed}
+                  <span class="text-[10px] px-2 py-0.5 rounded-full border bg-sky-500/10 text-sky-300 border-sky-500/30 font-medium">
+                    {t('In mods/')}
+                  </span>
+                {:else if isEnabled}
+                  <span class="text-[10px] px-2 py-0.5 rounded-full border bg-emerald-500/10 text-emerald-300 border-emerald-500/30 font-medium">
+                    {t('New')}
+                  </span>
+                {/if}
+              {/if}
+
               <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-zinc-700/60">
                 v{mod.metadata.version || '1.0'}
               </span>
@@ -523,7 +590,7 @@
   </div>
 
   <!-- Footer -->
-  <div class="px-6 py-3 border-t border-zinc-800 bg-[#0c0d10]/60 flex items-center justify-between shrink-0">
+  <div class="px-6 py-3 border-t border-zinc-800 bg-[#0c0d10]/60 flex items-center justify-between shrink-0 gap-3">
     <span class="text-[11px] text-zinc-400 font-mono">
       {#if activeTab === 'mods'}
         {profile.enabled_mod_hashes.length} {t('mods selected')}
@@ -536,11 +603,23 @@
       {/if}
     </span>
 
-    <button
-      onclick={onclose}
-      class="px-5 py-2 bg-violet-600 hover:bg-violet-500 text-white rounded-lg text-xs font-semibold transition-all shadow-md shadow-violet-950/40"
-    >
-      {t('Done')}
-    </button>
+    <div class="flex items-center gap-2">
+      {#if hasInstanceTarget && newSelectedCount > 0}
+        <button
+          onclick={handleDeployNewOnly}
+          class="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold transition-all shadow-md shadow-emerald-950/40"
+        >
+          <Play class="w-3.5 h-3.5 fill-current" />
+          <span>{t('Deploy New Mods')} ({newSelectedCount})</span>
+        </button>
+      {/if}
+
+      <button
+        onclick={onclose}
+        class="px-5 py-2 bg-violet-600 hover:bg-violet-500 text-white rounded-lg text-xs font-semibold transition-all shadow-md shadow-violet-950/40"
+      >
+        {t('Done')}
+      </button>
+    </div>
   </div>
 </div>

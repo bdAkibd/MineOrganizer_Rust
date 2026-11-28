@@ -195,7 +195,7 @@
 
     const currentProf = appState.activeProfile;
     const currentLoader = currentProf?.loader || 'Fabric';
-    const currentMc = currentProf?.minecraft_version || '1.20.1';
+    const currentMc = currentProf?.minecraft_version || '26.3';
 
     const modLoaders = mod.metadata.loaders.map((l) => l.toLowerCase());
     if (modLoaders.length > 0 && !modLoaders.includes(currentLoader.toLowerCase())) {

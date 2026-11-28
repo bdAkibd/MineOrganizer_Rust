@@ -2,10 +2,24 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 
 pub const APP_USER_AGENT: &str = "MineOrganizer (https://github.com/MainOrganizer)";
+pub const API_CONNECT_TIMEOUT_SECS: u64 = 5;
+pub const API_REQUEST_TIMEOUT_SECS: u64 = 15;
+pub const CONNECTIVITY_TIMEOUT_SECS: u64 = 5;
+pub const DOWNLOAD_CONNECT_TIMEOUT_SECS: u64 = 10;
+pub const DOWNLOAD_TIMEOUT_SECS: u64 = 120;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ModrinthConnectivityStatus {
+    pub reachable: bool,
+    pub offline: bool,
+    pub error_kind: Option<String>, // "network" | "timeout" | "api" | "client"
+    pub message: Option<String>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ModrinthSearchResult {
@@ -93,11 +107,85 @@ pub struct ModUpdateInfo {
     pub changelog: String,
 }
 
-fn create_client() -> Result<reqwest::Client, String> {
+fn create_client_with_timeouts(connect_secs: u64, request_secs: u64) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(APP_USER_AGENT)
+        .connect_timeout(Duration::from_secs(connect_secs))
+        .timeout(Duration::from_secs(request_secs))
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {}", e))
+}
+
+fn create_client() -> Result<reqwest::Client, String> {
+    create_client_with_timeouts(API_CONNECT_TIMEOUT_SECS, API_REQUEST_TIMEOUT_SECS)
+}
+
+fn create_download_client() -> Result<reqwest::Client, String> {
+    create_client_with_timeouts(DOWNLOAD_CONNECT_TIMEOUT_SECS, DOWNLOAD_TIMEOUT_SECS)
+}
+
+fn format_reqwest_error(context: &str, err: &reqwest::Error) -> String {
+    if err.is_timeout() {
+        format!("[NETWORK_TIMEOUT] {}: request timed out ({})", context, err)
+    } else if err.is_connect() || err.is_request() {
+        format!("[NETWORK_OFFLINE] {}: network unreachable ({})", context, err)
+    } else {
+        format!("{}: {}", context, err)
+    }
+}
+
+/// Check whether a returned error string represents a network/offline failure.
+pub fn is_network_error_message(message: &str) -> bool {
+    let upper = message.to_uppercase();
+    upper.contains("[NETWORK_OFFLINE]")
+        || upper.contains("[NETWORK_TIMEOUT]")
+        || upper.contains("NETWORK UNREACHABLE")
+        || upper.contains("TIMED OUT")
+        || upper.contains("DNS ERROR")
+}
+
+/// Lightweight check verifying internet and Modrinth API availability.
+pub async fn check_modrinth_connectivity() -> ModrinthConnectivityStatus {
+    check_modrinth_connectivity_at_url("https://api.modrinth.com/").await
+}
+
+/// Testable helper for checking Modrinth API reachability against an arbitrary endpoint URL.
+pub async fn check_modrinth_connectivity_at_url(url: &str) -> ModrinthConnectivityStatus {
+    let client = match create_client_with_timeouts(API_CONNECT_TIMEOUT_SECS, CONNECTIVITY_TIMEOUT_SECS) {
+        Ok(c) => c,
+        Err(e) => {
+            return ModrinthConnectivityStatus {
+                reachable: false,
+                offline: false,
+                error_kind: Some("client".to_string()),
+                message: Some(e),
+            };
+        }
+    };
+
+    match client.get(url).send().await {
+        Ok(res) if res.status().is_success() => ModrinthConnectivityStatus {
+            reachable: true,
+            offline: false,
+            error_kind: None,
+            message: None,
+        },
+        Ok(res) => ModrinthConnectivityStatus {
+            reachable: false,
+            offline: false,
+            error_kind: Some("api".to_string()),
+            message: Some(format!("Modrinth API error: status {}", res.status())),
+        },
+        Err(e) => {
+            let kind = if e.is_timeout() { "timeout" } else { "network" };
+            ModrinthConnectivityStatus {
+                reachable: false,
+                offline: true,
+                error_kind: Some(kind.to_string()),
+                message: Some(format_reqwest_error("Modrinth connectivity check failed", &e)),
+            }
+        }
+    }
 }
 
 /// Search Modrinth projects matching query, loader, and Minecraft version.
@@ -141,7 +229,7 @@ pub async fn search_modrinth(
         ])
         .send()
         .await
-        .map_err(|e| format!("Modrinth search network request failed: {}", e))?;
+        .map_err(|e| format_reqwest_error("Modrinth search request failed", &e))?;
 
     if !res.status().is_success() {
         return Err(format!("Modrinth API error: status {}", res.status()));
@@ -229,7 +317,7 @@ pub async fn get_project_versions(
     let res = req
         .send()
         .await
-        .map_err(|e| format!("Modrinth get versions request failed: {}", e))?;
+        .map_err(|e| format_reqwest_error("Modrinth get versions request failed", &e))?;
 
     if !res.status().is_success() {
         return Err(format!("Modrinth API error: status {}", res.status()));
@@ -355,7 +443,7 @@ pub async fn check_mod_updates(
         .json(&payload)
         .send()
         .await
-        .map_err(|e| format!("Mod update check request failed: {}", e))?;
+        .map_err(|e| format_reqwest_error("Mod update check request failed", &e))?;
 
     if !res.status().is_success() {
         return Err(format!("Modrinth API error: status {}", res.status()));
@@ -403,12 +491,12 @@ pub async fn download_file(url: &str, destination_path: &Path) -> Result<PathBuf
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
 
-    let client = create_client()?;
+    let client = create_download_client()?;
     let res = client
         .get(url)
         .send()
         .await
-        .map_err(|e| format!("Download request failed: {}", e))?;
+        .map_err(|e| format_reqwest_error("Download request failed", &e))?;
 
     if !res.status().is_success() {
         return Err(format!("Download failed with status: {}", res.status()));
@@ -419,7 +507,7 @@ pub async fn download_file(url: &str, destination_path: &Path) -> Result<PathBuf
 
     let mut stream = res.bytes_stream();
     while let Some(item) = stream.next().await {
-        let chunk = item.map_err(|e| format!("Error downloading chunk: {}", e))?;
+        let chunk = item.map_err(|e| format_reqwest_error("Error downloading chunk", &e))?;
         file.write_all(&chunk).map_err(|e| format!("Error writing file: {}", e))?;
     }
 
