@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
+import type { MinecraftCatalog } from './minecraftVersions';
+import type { VersionRule } from './types';
 import type {
   AppSettings,
   CrashAnalysis,
@@ -379,3 +381,9 @@ export async function openPathInExplorer(path: string): Promise<boolean> {
 export async function getUserManual(locale?: string | null): Promise<string> {
   return invoke<string>('get_user_manual_cmd', { locale: locale || null });
 }
+
+export const loadMinecraftVersions = () => invoke<MinecraftCatalog>('load_minecraft_versions');
+export const refreshMinecraftVersions = (force: boolean) =>
+  invoke<MinecraftCatalog | null>('refresh_minecraft_versions', { force });
+export const matchMinecraftVersions = (version: string, rules: VersionRule[]) =>
+  invoke<(boolean | null)[]>('match_minecraft_versions', { version, rules });

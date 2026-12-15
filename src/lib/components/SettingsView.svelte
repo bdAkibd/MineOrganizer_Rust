@@ -75,6 +75,25 @@
       </select>
     </div>
 
+    <section class="p-5 rounded-2xl bg-zinc-900/60 border border-[#27272a] text-xs space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h4 class="text-zinc-100 font-semibold">{t('Minecraft Versions')}</h4>
+        <button disabled={appState.catalogBusy} onclick={() => appState.refreshCatalog(true)}
+          class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 disabled:opacity-50">
+          {t('Refresh list')}{appState.catalogBusy ? '…' : ''}
+        </button>
+      </div>
+      <p class="text-zinc-300">
+        {t('Source')} · {appState.catalog.source === 'bundled' ? t('Built-in catalog') : appState.catalog.source}
+        {#if appState.catalogCached} · {t('Local cache')}{/if}
+      </p>
+      <p class="text-zinc-400">{t('Last successful update')} · {appState.catalog.updated_at
+        ? new Date(appState.catalog.updated_at).toLocaleString(i18n.currentLocale.replace('_', '-')) : '—'}</p>
+      {#if appState.catalogFailed}
+        <p role="status" class="text-amber-400">{t('Catalog update failed. Using local data.')}</p>
+      {/if}
+    </section>
+
     <!-- Paths Management -->
     <div class="p-5 rounded-2xl bg-zinc-900/60 border border-[#27272a] space-y-4">
       <div class="flex items-center gap-2 text-zinc-100 font-semibold text-xs">

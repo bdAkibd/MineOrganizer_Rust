@@ -1,21 +1,24 @@
 <script lang="ts">
   import { t } from '$lib/i18n.svelte';
-  import {
-    MINECRAFT_VERSIONS,
-    RELEASE_VERSIONS,
-    BETA_VERSIONS,
-    ALPHA_VERSIONS,
-    SNAPSHOT_VERSIONS,
-    getVersionType,
-    type MinecraftVersionItem,
-  } from '$lib/minecraftVersions';
+  import { appState } from '$lib/store.svelte';
+  import type { MinecraftVersionItem } from '$lib/minecraftVersions';
   import { ChevronDown, Search, X, Check, Tag } from '@lucide/svelte';
+
+  const versions = $derived([...appState.catalog.versions].sort(
+    (a, b) => Date.parse(b.date) - Date.parse(a.date)
+  ));
+  const releases = $derived(versions.filter(v => v.type === 'release'));
+  const betas = $derived(versions.filter(v => v.type === 'beta'));
+  const alphas = $derived(versions.filter(v => v.type === 'alpha'));
+  const snapshots = $derived(versions.filter(v => v.type === 'snapshot'));
 
   let {
     value = $bindable('all'),
     onchange,
+    profileMode = false,
   }: {
     value?: string;
+    profileMode?: boolean;
     onchange?: (ver: string) => void;
   } = $props();
 
@@ -25,15 +28,15 @@
   let searchInputEl = $state<HTMLInputElement | null>(null);
 
   const currentType = $derived(
-    value && value !== 'all' ? getVersionType(value) : null
+    value && value !== 'all' ? versions.find(v => v.version === value)?.type : null
   );
 
   const filteredVersions = $derived.by(() => {
-    let list: MinecraftVersionItem[] = MINECRAFT_VERSIONS;
-    if (activeTab === 'release') list = RELEASE_VERSIONS;
-    else if (activeTab === 'beta') list = BETA_VERSIONS;
-    else if (activeTab === 'alpha') list = ALPHA_VERSIONS;
-    else if (activeTab === 'snapshot') list = SNAPSHOT_VERSIONS;
+    let list: MinecraftVersionItem[] = versions;
+    if (activeTab === 'release') list = releases;
+    else if (activeTab === 'beta') list = betas;
+    else if (activeTab === 'alpha') list = alphas;
+    else if (activeTab === 'snapshot') list = snapshots;
 
     const q = searchQuery.trim().toLowerCase();
     if (!q) return list;
@@ -114,7 +117,7 @@
     <Tag class="w-3.5 h-3.5 text-zinc-400 shrink-0" />
 
     {#if value === 'all' || !value}
-      <span class="text-zinc-300 font-medium">{t('All Versions')}</span>
+      <span class="text-zinc-300 font-medium">{t(profileMode ? 'Not detected' : 'All Versions')}</span>
     {:else}
       <span class="font-mono font-bold text-zinc-100">{value}</span>
       {#if currentType}
@@ -140,7 +143,7 @@
     <button
       type="button"
       aria-label="Close version dropdown"
-      class="fixed inset-0 z-40 bg-transparent w-full h-full border-0 cursor-default"
+      class="fixed inset-0 z-40 {profileMode ? 'bg-black/60' : 'bg-transparent'} w-full h-full border-0 cursor-default"
       onclick={() => (isOpen = false)}
     ></button>
 
@@ -149,7 +152,7 @@
       role="dialog"
       aria-modal="true"
       tabindex="-1"
-      class="absolute right-0 mt-2 w-80 max-w-[90vw] bg-[#121316] border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden flex flex-col text-xs animate-in fade-in zoom-in-95 duration-100"
+      class="{profileMode ? 'fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2' : 'absolute right-0 mt-2'} w-80 max-w-[90vw] bg-[#121316] border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden flex flex-col text-xs animate-in fade-in zoom-in-95 duration-100"
     >
       <!-- Search Input Header -->
       <div class="p-2.5 border-b border-zinc-800 bg-[#0c0d10]/60 space-y-2">
@@ -185,7 +188,7 @@
               ? 'bg-violet-600 text-white shadow-xs'
               : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'}"
           >
-            {t('All')} ({MINECRAFT_VERSIONS.length})
+            {t('All')} ({versions.length})
           </button>
 
           <button
@@ -196,7 +199,7 @@
               ? 'bg-emerald-600 text-white shadow-xs'
               : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'}"
           >
-            {t('Releases')} ({RELEASE_VERSIONS.length})
+            {t('Releases')} ({releases.length})
           </button>
 
           <button
@@ -207,7 +210,7 @@
               ? 'bg-amber-600 text-white shadow-xs'
               : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'}"
           >
-            {t('Beta')} ({BETA_VERSIONS.length})
+            {t('Beta')} ({betas.length})
           </button>
 
           <button
@@ -218,7 +221,7 @@
               ? 'bg-rose-600 text-white shadow-xs'
               : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'}"
           >
-            {t('Alpha')} ({ALPHA_VERSIONS.length})
+            {t('Alpha')} ({alphas.length})
           </button>
 
           <button
@@ -229,7 +232,7 @@
               ? 'bg-sky-600 text-white shadow-xs'
               : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'}"
           >
-            {t('Snapshots')} ({SNAPSHOT_VERSIONS.length})
+            {t('Snapshots')} ({snapshots.length})
           </button>
         </div>
       </div>
@@ -246,7 +249,7 @@
         >
           <span class="flex items-center gap-2">
             <span class="w-1.5 h-1.5 rounded-full bg-violet-400"></span>
-            <span>{t('All Versions')} ({t('No filter')})</span>
+            <span>{t(profileMode ? 'Not detected' : 'All Versions')}{#if !profileMode} ({t('No filter')}){/if}</span>
           </span>
           {#if value === 'all'}
             <Check class="w-3.5 h-3.5 text-violet-400" />
@@ -255,7 +258,7 @@
       </div>
 
       <!-- Versions List -->
-      <div class="max-h-64 overflow-y-auto p-1 space-y-0.5">
+      <div class="{profileMode ? 'max-h-[18vh]' : 'max-h-64'} overflow-y-auto p-1 space-y-0.5">
         {#if filteredVersions.length === 0}
           <div class="py-6 text-center text-zinc-500 text-xs">
             {t('No versions found')}

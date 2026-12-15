@@ -557,5 +557,16 @@
   "downloads": "downloads",
   "Quick Download Latest Version": "Baixar rapidamente a versão mais recente",
   "Select specific version": "Selecionar versão específica",
-  "Versions": "Versões"
+  "Versions": "Versões",
+  "Built-in catalog": "Catálogo integrado",
+  "Local cache": "Cache local",
+  "Last successful update": "Última atualização bem-sucedida",
+  "Catalog update failed. Using local data.": "Falha ao atualizar o catálogo. Os dados locais serão usados.",
+  "Inferred from filename": "Inferido pelo nome do arquivo",
+  "missing_metadata": "Metadados do mod ausentes",
+  "invalid_metadata": "Metadados do mod inválidos",
+  "conflicting_metadata": "Metadados do mod conflitantes",
+  "unsupported_format": "Formato não suportado",
+  "corrupt_archive": "Arquivo compactado danificado",
+  "read_error": "Erro de leitura do arquivo"
 }

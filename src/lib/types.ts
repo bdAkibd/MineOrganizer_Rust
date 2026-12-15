@@ -11,12 +11,22 @@ export interface Instance {
 }
 
 export interface ModDependency {
+  target: 'mod' | 'java' | 'loader';
   id: string;
   version_requirement?: string | null;
   required: boolean;
 }
 
+export type VersionRule =
+  | { fabric: string } | { quilt: string } | { maven: string }
+  | { all: VersionRule[] } | { any: VersionRule[] } | 'unknown';
+
 export interface ModMetadata {
+  mc_rule?: VersionRule;
+  issues: string[];
+  inferred_mc: boolean;
+  filename_only: boolean;
+  additional_mods: ModMetadata[];
   id: string;
   name: string;
   version: string;

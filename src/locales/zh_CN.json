@@ -557,5 +557,16 @@
   "downloads": "次下载",
   "Quick Download Latest Version": "快速下载最新版本",
   "Select specific version": "选择特定版本",
-  "Versions": "版本"
+  "Versions": "版本",
+  "Built-in catalog": "内置目录",
+  "Local cache": "本地缓存",
+  "Last successful update": "上次成功更新时间",
+  "Catalog update failed. Using local data.": "目录更新失败，正在使用本地数据。",
+  "Inferred from filename": "根据文件名推断",
+  "missing_metadata": "缺少模组元数据",
+  "invalid_metadata": "模组元数据无效",
+  "conflicting_metadata": "模组元数据冲突",
+  "unsupported_format": "不支持的格式",
+  "corrupt_archive": "压缩包已损坏",
+  "read_error": "文件读取错误"
 }

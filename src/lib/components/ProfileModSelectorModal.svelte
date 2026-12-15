@@ -1,4 +1,7 @@
 <script lang="ts">
+  import MinecraftVersionSelect from '$lib/components/MinecraftVersionSelect.svelte';
+  import { detectedVersion } from '$lib/minecraftVersions';
+  import { versionChecks } from '$lib/versionChecks.svelte';
   import { appState } from '$lib/store.svelte';
   import { t } from '$lib/i18n.svelte';
   import { getDeployedModsInfo, listInstanceAssets } from '$lib/api';
@@ -222,23 +225,30 @@
     await appState.openVirtualizationPreview(profile, true);
   }
 
+  const profileMatch = versionChecks(() => appState.profileVersion(profile), () => appState.libraryMods);
+  async function setVersion(version: string) {
+    profile = await appState.saveProfileItem({
+      ...profile, minecraft_version: version === 'all' ? null : version,
+    });
+  }
+
   function getModStatusBadge(mod: ModFile) {
     if (mod.metadata.kind === 'Plugin') {
       return { label: 'Server plugin', color: 'bg-blue-500/10 text-blue-400 border-blue-500/30' };
     }
-    const loader = profile.loader || 'Fabric';
-    const mc = profile.minecraft_version || '26.3';
+    const loader = profile.loader;
 
     const modLoaders = mod.metadata.loaders.map((l) => l.toLowerCase());
-    if (modLoaders.length > 0 && !modLoaders.includes(loader.toLowerCase())) {
+    if (loader && modLoaders.length > 0 && !modLoaders.includes(loader.toLowerCase())) {
       return { label: 'Incompatible', color: 'bg-rose-500/10 text-rose-400 border-rose-500/30' };
     }
 
-    if (mod.metadata.mc_versions.length > 0) {
-      const match = mod.metadata.mc_versions.some((v) => mc.includes(v) || v.includes(mc) || v === '*');
-      if (!match) {
-        return { label: 'Incompatible', color: 'bg-rose-500/10 text-rose-400 border-rose-500/30' };
-      }
+    const match = profileMatch(mod);
+    if (match === null || mod.metadata.issues.length) {
+      return { label: 'Unknown', color: 'bg-zinc-800 text-zinc-400 border-zinc-700' };
+    }
+    if (!match) {
+      return { label: 'Incompatible', color: 'bg-rose-500/10 text-rose-400 border-rose-500/30' };
     }
 
     return { label: 'Compatible', color: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' };
@@ -272,9 +282,12 @@
         <h3 class="font-bold text-sm text-zinc-100 flex items-center gap-2">
           <span>{profile.name}</span>
           <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30">
-            {profile.minecraft_version || '26.3'} · {profile.loader || 'Fabric'}
+            {appState.profileVersion(profile) || t('Not detected')} · {profile.loader || t('Not detected')}
           </span>
         </h3>
+        {#if !appState.instances.some(i => i.id === profile.instance_id && detectedVersion(i.minecraft_version))}
+          <MinecraftVersionSelect profileMode value={appState.profileVersion(profile) ?? 'all'} onchange={setVersion} />
+        {/if}
         <p class="text-[11px] text-zinc-400">
           {profile.enabled_mod_hashes.length} {t('mods')}, {profile.enabled_resourcepack_hashes?.length || 0} {t('resourcepacks')}, {profile.enabled_shaderpack_hashes?.length || 0} {t('shaders')}
           {#if hasInstanceTarget}
@@ -475,7 +488,7 @@
               {/if}
 
               <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-zinc-700/60">
-                v{mod.metadata.version || '1.0'}
+                {mod.metadata.version ? 'v' + mod.metadata.version : t('Not detected')}
               </span>
 
               <span class="text-[10px] px-2 py-0.5 rounded-full border {badge.color}">

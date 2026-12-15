@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MinecraftVersionSelect from '$lib/components/MinecraftVersionSelect.svelte';
+  import { detectedVersion } from '$lib/minecraftVersions';
   import { appState } from '$lib/store.svelte';
   import { t } from '$lib/i18n.svelte';
   import { exportModpack, getAppDataDir, openPathInExplorer } from '$lib/api';
@@ -26,6 +28,8 @@
   let newProfileModalOpen = $state(false);
   let newProfileName = $state('');
   let selectedInstanceId = $state<string>('');
+  let manualVersion = $state('all');
+  const instanceVersion = $derived(detectedVersion(appState.instances.find(i => i.id === selectedInstanceId)?.minecraft_version));
   let storageDir = $state<string>('');
   let editingProfile = $state<Profile | null>(null);
   let exportingProfile = $state<Profile | null>(null);
@@ -91,7 +95,8 @@
   function handleCreateProfile() {
     if (!newProfileName.trim()) return;
     const inst = appState.instances.find((i) => i.id === selectedInstanceId) || null;
-    appState.createNewProfile(newProfileName.trim(), inst);
+    appState.createNewProfile(newProfileName.trim(), inst, instanceVersion ?? manualVersion);
+    manualVersion = 'all';
     newProfileName = '';
     newProfileModalOpen = false;
   }
@@ -219,7 +224,7 @@
                 </div>
                 <div class="p-2.5 rounded-lg bg-zinc-900/70 border border-zinc-800">
                   <span class="text-zinc-500 text-[10px] uppercase block">{t('Game Version')}</span>
-                  <span class="font-mono font-bold text-violet-300 text-sm">{prof.minecraft_version || '26.3'} ({prof.loader || 'Fabric'})</span>
+                  <span class="font-mono font-bold text-violet-300 text-sm">{appState.profileVersion(prof) || t('Not detected')} ({prof.loader || t('Not detected')})</span>
                 </div>
               </div>
 
@@ -307,7 +312,7 @@
           <span class="block text-[11px] font-semibold text-zinc-400 uppercase mb-1">{t('Profile Name')}</span>
           <input
             type="text"
-            placeholder={t('e.g. Fabric 26.3 Client')}
+            placeholder={t('Profile Name')}
             bind:value={newProfileName}
             class="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-violet-500"
           />
@@ -317,6 +322,7 @@
           <span class="block text-[11px] font-semibold text-zinc-400 uppercase mb-1">{t('Target Environment')}</span>
           <select
             bind:value={selectedInstanceId}
+            onchange={() => (manualVersion = 'all')}
             class="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-xs text-zinc-100 focus:outline-none focus:border-violet-500"
           >
             <option value="">{t('None / Set later')}</option>
@@ -325,6 +331,12 @@
             {/each}
           </select>
         </div>
+        {#if !instanceVersion}
+          <div>
+            <span class="block text-[11px] uppercase mb-1">{t('Minecraft Version')}</span>
+            <MinecraftVersionSelect profileMode bind:value={manualVersion} />
+          </div>
+        {/if}
       </div>
 
       <div class="flex items-center justify-end gap-2 pt-2 border-t border-zinc-800">

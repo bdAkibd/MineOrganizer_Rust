@@ -40,6 +40,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             greet,
+            commands::versions::load_minecraft_versions,
+            commands::versions::refresh_minecraft_versions,
+            commands::versions::match_minecraft_versions,
             // Instances
             get_default_candidate_paths,
             get_default_prism_path,

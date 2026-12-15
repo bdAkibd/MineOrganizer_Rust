@@ -557,5 +557,16 @@
   "downloads": "завантажень",
   "Quick Download Latest Version": "Швидко завантажити останню версію",
   "Select specific version": "Обрати конкретну версію",
-  "Versions": "Версії"
+  "Versions": "Версії",
+  "Built-in catalog": "Вбудований каталог",
+  "Local cache": "Локальний кеш",
+  "Last successful update": "Останнє успішне оновлення",
+  "Catalog update failed. Using local data.": "Не вдалося оновити каталог. Використовуються локальні дані.",
+  "Inferred from filename": "За назвою файлу",
+  "missing_metadata": "Метадані мода відсутні",
+  "invalid_metadata": "Помилка в метаданих мода",
+  "conflicting_metadata": "Суперечливі метадані мода",
+  "unsupported_format": "Непідтримуваний формат",
+  "corrupt_archive": "Архів пошкоджено",
+  "read_error": "Помилка читання файлу"
 }

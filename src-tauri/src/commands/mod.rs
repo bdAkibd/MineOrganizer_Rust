@@ -5,4 +5,5 @@ pub mod manual;
 pub mod modpacks;
 pub mod modrinth;
 pub mod profiles;
+pub mod versions;
 pub mod virtualization;

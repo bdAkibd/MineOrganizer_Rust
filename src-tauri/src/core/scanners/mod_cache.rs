@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::scanners::mod_parser::parse_mod_jar;
 use crate::models::mod_file::ModFile;
 
-const MOD_CACHE_VERSION: u32 = 1;
+const MOD_CACHE_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CachedModEntry {
@@ -137,6 +137,7 @@ pub fn scan_mods_dir_cached(dir: &Path, custom_cache_path: Option<&Path>) -> Vec
             if let Some(hit) = cache.entries.get(&key) {
                 if hit.size == size && hit.modified_ns == modified_ns {
                     let mut mf = hit.mod_file.clone();
+                    super::mod_parser::refresh_filename_hints(&path, &mut mf.metadata);
                     mf.path = path;
                     cached_mods.push(mf);
                     continue;

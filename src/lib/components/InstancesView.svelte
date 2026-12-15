@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { detectedVersion } from '$lib/minecraftVersions';
   import { appState } from '$lib/store.svelte';
   import { t } from '$lib/i18n.svelte';
   import { discoverInstanceEnvironments } from '$lib/api';
@@ -88,7 +89,7 @@
       ...prof,
       instance_id: inst.id,
       instance_path: inst.path,
-      minecraft_version: inst.minecraft_version,
+      minecraft_version: detectedVersion(inst.minecraft_version),
       loader: inst.loader,
       loader_version: inst.loader_version,
     });

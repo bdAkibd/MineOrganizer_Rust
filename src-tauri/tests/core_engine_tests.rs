@@ -111,7 +111,7 @@ fn test_version_matches() {
     assert!(version_matches("1.20.1", "1.20.1"));
     assert!(version_matches("1.20.1", "*"));
     assert!(version_matches("1.20.1", "1.20, 1.20.1"));
-    assert!(version_matches("1.20.1", "1.20"));
+    assert!(!version_matches("1.20.1", "1.20"));
     assert!(!version_matches("1.20.1", "1.19.2"));
 }
 
@@ -125,6 +125,7 @@ fn test_check_mod_compatibility() {
         loaders: vec!["Fabric".to_string()],
         mc_versions: vec!["1.20.1".to_string()],
         dependencies: vec![ModDependency {
+            target: Default::default(),
             id: "fabric-api".to_string(),
             version_requirement: None,
             required: true,
@@ -133,6 +134,7 @@ fn test_check_mod_compatibility() {
         homepage: None,
         source_url: None,
         kind: "Mod".to_string(),
+        ..Default::default()
     };
 
     // Compatible case

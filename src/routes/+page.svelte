@@ -13,8 +13,12 @@
   import ToastContainer from '$lib/components/ToastContainer.svelte';
   import ContextMenu from '$lib/components/ContextMenu.svelte';
 
-  $effect(() => {
-    appState.init();
+  import { onMount } from 'svelte';
+
+  onMount(() => {
+    void appState.init();
+    const timer = setInterval(() => void appState.refreshCatalog(), 60 * 60 * 1000);
+    return () => clearInterval(timer);
   });
 </script>
 

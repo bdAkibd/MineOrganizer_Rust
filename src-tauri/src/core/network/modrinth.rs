@@ -116,7 +116,7 @@ fn create_client_with_timeouts(connect_secs: u64, request_secs: u64) -> Result<r
         .map_err(|e| format!("Failed to build HTTP client: {}", e))
 }
 
-fn create_client() -> Result<reqwest::Client, String> {
+pub(super) fn create_client() -> Result<reqwest::Client, String> {
     create_client_with_timeouts(API_CONNECT_TIMEOUT_SECS, API_REQUEST_TIMEOUT_SECS)
 }
 
@@ -205,7 +205,7 @@ pub async fn search_modrinth(
         facets.push(vec![format!("categories:{}", ldr_clean)]);
     }
 
-    let mc_clean = minecraft_version.trim().to_lowercase();
+    let mc_clean = minecraft_version.trim();
     if !mc_clean.is_empty() && mc_clean != "all" && mc_clean != "all versions" && mc_clean != "—" {
         facets.push(vec![format!("versions:{}", mc_clean)]);
     }
@@ -308,7 +308,7 @@ pub async fn get_project_versions(
         req = req.query(&[("loaders", loaders_json)]);
     }
 
-    let mc_clean = minecraft_version.trim().to_lowercase();
+    let mc_clean = minecraft_version.trim();
     if !mc_clean.is_empty() && mc_clean != "all" && mc_clean != "all versions" && mc_clean != "—" {
         let mc_json = serde_json::to_string(&[mc_clean]).unwrap_or_default();
         req = req.query(&[("game_versions", mc_json)]);
@@ -433,7 +433,7 @@ pub async fn check_mod_updates(
         payload["loaders"] = serde_json::json!([ldr_clean]);
     }
 
-    let mc_clean = minecraft_version.trim().to_lowercase();
+    let mc_clean = minecraft_version.trim();
     if !mc_clean.is_empty() && mc_clean != "all" && mc_clean != "—" {
         payload["game_versions"] = serde_json::json!([mc_clean]);
     }

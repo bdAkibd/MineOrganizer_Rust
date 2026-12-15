@@ -1,3 +1,4 @@
+import { bundledCatalog, detectedVersion, latestRelease, searchVersion, type MinecraftCatalog } from './minecraftVersions';
 import * as api from './api';
 import { i18n } from './i18n.svelte';
 import type {
@@ -56,7 +57,55 @@ class AppState {
   // Modrinth Browser Session State (persists across tab switches)
   modrinthQuery = $state<string>('');
   modrinthLoader = $state<string>('fabric');
-  modrinthVersion = $state<string>('26.3');
+  catalog = $state.raw<MinecraftCatalog>(bundledCatalog);
+  catalogBusy = $state(false);
+  catalogFailed = $state(false);
+  catalogCached = $state(false);
+  explicitModrinthVersion = $state<string | null>(null);
+  lastSearchVersion = $state<string | null>(null);
+  latestRelease = $derived(latestRelease(this.catalog.versions));
+  modrinthVersion = $derived.by(() => searchVersion(
+    this.explicitModrinthVersion, this.profileVersion(this.activeProfile), this.latestRelease
+  ));
+
+  profileVersion(profile: Profile | null) {
+    if (!profile) return null;
+    const linked = this.instances.find(i => i.id === profile.instance_id || i.path === profile.instance_path);
+    return detectedVersion(profile.minecraft_version) ?? detectedVersion(linked?.minecraft_version);
+  }
+
+  async loadCatalog() {
+    this.catalogBusy = true;
+    try {
+      this.catalog = await api.loadMinecraftVersions();
+      this.catalogCached = this.catalog.source !== 'bundled';
+    } catch (error) {
+      console.warn('Could not read Minecraft cache', error);
+    } finally {
+      this.catalogBusy = false;
+    }
+    void this.refreshCatalog();
+  }
+
+  async refreshCatalog(force = false) {
+    if (this.catalogBusy) return;
+    this.catalogBusy = true;
+    try {
+      const updated = await api.refreshMinecraftVersions(force);
+      if (updated) {
+        this.catalog = updated;
+        this.catalogCached = false;
+        this.catalogFailed = false;
+      }
+    } catch (error) {
+      this.catalogFailed = true;
+      this.catalogCached = this.catalog.source !== 'bundled';
+      console.warn('Minecraft catalog refresh failed', error);
+    } finally {
+      this.catalogBusy = false;
+    }
+  }
+
   modrinthResults = $state<ModrinthSearchResult[]>([]);
   modrinthTotalHits = $state<number>(0);
   modrinthPage = $state<number>(1);
@@ -97,16 +146,6 @@ class AppState {
         }
       }
 
-      // MC Version
-      if (this.selectedMcVersion !== 'all') {
-        const matchesVer = mod.metadata.mc_versions.some((v) =>
-          v.includes(this.selectedMcVersion) || this.selectedMcVersion.includes(v)
-        );
-        if (!matchesVer && mod.metadata.mc_versions.length > 0) {
-          return false;
-        }
-      }
-
       // Tag
       if (this.selectedTag !== 'all') {
         const hash = mod.sha256 || mod.sha1;
@@ -130,19 +169,6 @@ class AppState {
     return Array.from(set).sort();
   });
 
-  allMcVersions = $derived.by<string[]>(() => {
-    const set = new Set<string>();
-    for (const mod of this.libraryMods) {
-      for (const v of mod.metadata.mc_versions) {
-        const clean = v.trim();
-        if (clean && !clean.includes('>') && !clean.includes('<')) {
-          set.add(clean);
-        }
-      }
-    }
-    return Array.from(set).sort().reverse();
-  });
-
   showToast(message: string, type: 'success' | 'error' | 'info' = 'info') {
     const id = Math.random().toString(36).substring(2, 9);
     this.toasts = [...this.toasts, { id, message, type }];
@@ -155,7 +181,7 @@ class AppState {
     this.isLoading = true;
     try {
       // 1. Load User Data
-      const data = await api.loadUserData();
+      const [data] = await Promise.all([api.loadUserData(), this.loadCatalog()]);
       this.userData = data;
 
       // Sync language with store setting if set
@@ -292,13 +318,13 @@ class AppState {
     }
   }
 
-  async createNewProfile(name: string, instance?: Instance | null) {
+  async createNewProfile(name: string, instance?: Instance | null, version?: string | null) {
     const newProf: Profile = {
       id: '',
       name: name.trim() || 'New Profile',
       instance_id: instance?.id || null,
       instance_path: instance?.path || null,
-      minecraft_version: instance?.minecraft_version || '26.3',
+      minecraft_version: detectedVersion(version) ?? detectedVersion(instance?.minecraft_version),
       loader: instance?.loader || 'Fabric',
       loader_version: instance?.loader_version || null,
       enabled_mod_hashes: [],

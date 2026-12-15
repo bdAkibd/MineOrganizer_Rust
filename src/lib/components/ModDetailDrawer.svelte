@@ -145,13 +145,23 @@
       <div class="grid grid-cols-2 gap-3">
         <div class="p-3 bg-zinc-900/40 border border-zinc-800/60 rounded-xl space-y-1">
           <div class="text-[10px] text-zinc-500 uppercase">{t('Version')}</div>
-          <div class="font-mono text-zinc-200 font-medium">{mod.metadata.version || '1.0.0'}</div>
+          <div class="font-mono text-zinc-200 font-medium">{mod.metadata.version || t('Not detected')}</div>
+          {#if mod.metadata.filename_only && mod.metadata.version}
+            <span class="text-amber-400">{t('Inferred from filename')}</span>
+          {/if}
         </div>
         <div class="p-3 bg-zinc-900/40 border border-zinc-800/60 rounded-xl space-y-1">
           <div class="text-[10px] text-zinc-500 uppercase">{t('Kind')}</div>
           <div class="text-zinc-200 font-medium capitalize">{mod.metadata.kind}</div>
         </div>
       </div>
+
+      {#each mod.metadata.issues as issue}
+        <p class="text-xs text-amber-400">{t(issue)}</p>
+      {/each}
+      {#each mod.metadata.additional_mods as extra}
+        <p class="font-mono text-zinc-300">{extra.name} · {extra.version || t('Not detected')} · {extra.loaders.join(', ')}</p>
+      {/each}
 
       <!-- Loaders -->
       <div class="space-y-1.5">
@@ -171,6 +181,9 @@
       <div class="space-y-1.5">
         <div class="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">{t('Minecraft Versions')}</div>
         <div class="flex flex-wrap gap-1.5">
+          {#if mod.metadata.inferred_mc}
+            <span class="text-amber-400">{t('Inferred from filename')}</span>
+          {/if}
           {#each mod.metadata.mc_versions as mc}
             <span class="px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-300 border border-zinc-700/60 font-mono text-[11px]">
               {mc}
@@ -188,7 +201,7 @@
           <div class="space-y-1">
             {#each mod.metadata.dependencies as dep}
               <div class="p-2 bg-zinc-900/60 border border-zinc-800 rounded-lg flex items-center justify-between text-[11px]">
-                <span class="font-mono text-zinc-200">{dep.id}</span>
+                <span class="font-mono text-zinc-200">{dep.id} {dep.version_requirement ?? ''}</span>
                 <span class="px-1.5 py-0.5 rounded text-[10px] {dep.required ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30' : 'bg-zinc-800 text-zinc-400'}">
                   {dep.required ? t('Required') : t('Optional')}
                 </span>

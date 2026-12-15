@@ -557,5 +557,16 @@
   "downloads": "ダウンロード",
   "Quick Download Latest Version": "最新バージョンを素早くダウンロード",
   "Select specific version": "特定のバージョンを選択",
-  "Versions": "バージョン"
+  "Versions": "バージョン",
+  "Built-in catalog": "内蔵カタログ",
+  "Local cache": "ローカルキャッシュ",
+  "Last successful update": "最終更新成功日時",
+  "Catalog update failed. Using local data.": "カタログの更新に失敗しました。ローカルデータを使用します。",
+  "Inferred from filename": "ファイル名から推定",
+  "missing_metadata": "Mod のメタデータがありません",
+  "invalid_metadata": "Mod のメタデータが無効です",
+  "conflicting_metadata": "Mod のメタデータが矛盾しています",
+  "unsupported_format": "未対応の形式",
+  "corrupt_archive": "アーカイブが破損しています",
+  "read_error": "ファイルの読み込みエラー"
 }

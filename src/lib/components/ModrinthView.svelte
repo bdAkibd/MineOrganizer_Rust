@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { untrack } from 'svelte';
   import { appState } from '$lib/store.svelte';
   import { t } from '$lib/i18n.svelte';
   import {
@@ -132,6 +132,7 @@
   async function handleSearch(newPage: number = 1, checkConnectivityFirst: boolean = false) {
     if (appState.modrinthIsSearching) return;
 
+    appState.lastSearchVersion = appState.modrinthVersion;
     appState.modrinthPage = newPage;
     appState.modrinthIsSearching = true;
     appState.modrinthError = null;
@@ -151,6 +152,7 @@
       }
 
       const offset = (newPage - 1) * pageSize;
+      appState.lastSearchVersion = appState.modrinthVersion;
       const res = await searchModrinth(
         appState.modrinthQuery,
         appState.modrinthLoader,
@@ -233,10 +235,11 @@
     }
   }
 
-  // Initial search only once per session (preserved across tab switches)
-  onMount(() => {
-    if (!appState.modrinthInitialized && !appState.modrinthIsSearching) {
-      handleSearch(appState.modrinthPage || 1, true);
+  // If the default changed during a request, search again once it completes.
+  $effect(() => {
+    if (appState.modrinthIsSearching) return;
+    if (!appState.modrinthInitialized || appState.lastSearchVersion !== appState.modrinthVersion) {
+      untrack(() => void handleSearch(1, !appState.modrinthInitialized));
     }
   });
 </script>
@@ -280,8 +283,8 @@
       </select>
 
       <MinecraftVersionSelect
-        bind:value={appState.modrinthVersion}
-        onchange={() => handleSearch(1)}
+        value={appState.modrinthVersion}
+        onchange={(version) => (appState.explicitModrinthVersion = version)}
       />
     </div>
   </div>
