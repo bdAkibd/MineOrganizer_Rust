@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::scanners::mod_parser::parse_mod_jar;
 use crate::models::mod_file::ModFile;
 
-const MOD_CACHE_VERSION: u32 = 2;
+const MOD_CACHE_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CachedModEntry {

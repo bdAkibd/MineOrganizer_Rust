@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CompatibilityBadge from '$lib/components/CompatibilityBadge.svelte';
   import MinecraftVersionSelect from '$lib/components/MinecraftVersionSelect.svelte';
   import { detectedVersion } from '$lib/minecraftVersions';
   import { versionChecks } from '$lib/versionChecks.svelte';
@@ -225,34 +226,13 @@
     await appState.openVirtualizationPreview(profile, true);
   }
 
-  const profileMatch = versionChecks(() => appState.profileVersion(profile), () => appState.libraryMods);
+  const report = versionChecks(() => profile);
   async function setVersion(version: string) {
     profile = await appState.saveProfileItem({
       ...profile, minecraft_version: version === 'all' ? null : version,
     });
   }
 
-  function getModStatusBadge(mod: ModFile) {
-    if (mod.metadata.kind === 'Plugin') {
-      return { label: 'Server plugin', color: 'bg-blue-500/10 text-blue-400 border-blue-500/30' };
-    }
-    const loader = profile.loader;
-
-    const modLoaders = mod.metadata.loaders.map((l) => l.toLowerCase());
-    if (loader && modLoaders.length > 0 && !modLoaders.includes(loader.toLowerCase())) {
-      return { label: 'Incompatible', color: 'bg-rose-500/10 text-rose-400 border-rose-500/30' };
-    }
-
-    const match = profileMatch(mod);
-    if (match === null || mod.metadata.issues.length) {
-      return { label: 'Unknown', color: 'bg-zinc-800 text-zinc-400 border-zinc-700' };
-    }
-    if (!match) {
-      return { label: 'Incompatible', color: 'bg-rose-500/10 text-rose-400 border-rose-500/30' };
-    }
-
-    return { label: 'Compatible', color: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' };
-  }
 </script>
 
 <!-- Backdrop -->
@@ -432,7 +412,6 @@
           {@const hash = mod.sha256 || mod.sha1}
           {@const isEnabled = enabledHashesSet.has(hash)}
           {@const isDeployed = hasInstanceTarget && isModDeployedInFolder(mod)}
-          {@const badge = getModStatusBadge(mod)}
 
           <div
             role="button"
@@ -491,9 +470,7 @@
                 {mod.metadata.version ? 'v' + mod.metadata.version : t('Not detected')}
               </span>
 
-              <span class="text-[10px] px-2 py-0.5 rounded-full border {badge.color}">
-                {t(badge.label)}
-              </span>
+              <CompatibilityBadge report={report(mod)} />
             </div>
           </div>
         {/each}

@@ -86,7 +86,7 @@
       }
 
       const libDir = appState.userData.settings.library_dir || './mods_library';
-      await downloadModrinthFile(file.url, file.filename, libDir);
+      await downloadModrinthFile(latestVer, file.filename, libDir);
 
       appState.showToast(
         `${t('Downloaded')} "${project.title}" (${latestVer.version_number || latestVer.name})!`,
@@ -97,7 +97,7 @@
       if (isNetworkError(e)) {
         appState.showToast(t('No internet connection or Modrinth is unreachable.'), 'error');
       } else {
-        appState.showToast(`${t('Download failed')}: ${e?.message || e}`, 'error');
+        appState.showToast(`${t('Download failed')}: ${t(String(e?.message || e))}`, 'error');
       }
     } finally {
       downloadingProjectIds = downloadingProjectIds.filter((id) => id !== project.project_id);
@@ -221,14 +221,14 @@
     downloadingVersionId = ver.version_id;
 
     try {
-      await downloadModrinthFile(file.url, file.filename, libDir);
+      await downloadModrinthFile(ver, file.filename, libDir);
       appState.showToast(`${t('Downloaded')} "${file.filename}"!`, 'success');
       await appState.refreshLibraryMods();
     } catch (e: any) {
       if (isNetworkError(e)) {
         appState.showToast(t('No internet connection or Modrinth is unreachable.'), 'error');
       } else {
-        appState.showToast(`${t('Download failed')}: ${e?.message || e}`, 'error');
+        appState.showToast(`${t('Download failed')}: ${t(String(e?.message || e))}`, 'error');
       }
     } finally {
       downloadingVersionId = null;

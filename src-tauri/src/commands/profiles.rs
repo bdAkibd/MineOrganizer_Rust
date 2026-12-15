@@ -74,3 +74,57 @@ pub fn open_path_in_explorer_cmd(path: String) -> Result<bool, String> {
     }
     Ok(true)
 }
+
+#[command]
+pub fn set_minecraft_override(hash: String, versions: Vec<String>) -> Result<(), String> {
+    set_override_at(&default_user_data_path(), hash, versions)
+}
+
+fn set_override_at(path: &Path, hash: String, versions: Vec<String>) -> Result<(), String> {
+    if !matches!(hash.len(), 40 | 64)
+        || !hash.bytes().all(|c| c.is_ascii_hexdigit())
+        || versions
+            .iter()
+            .any(|v| v.is_empty() || v == "all" || v.len() > 128)
+    {
+        return Err("invalid_override".into());
+    }
+    let mut store = match std::fs::read(path) {
+        Ok(data) => serde_json::from_slice::<UserDataStore>(&data).map_err(|e| e.to_string())?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => UserDataStore::default(),
+        Err(e) => return Err(e.to_string()),
+    };
+    if versions.is_empty() {
+        store.minecraft_version_overrides.remove(&hash);
+    } else {
+        store.minecraft_version_overrides.insert(hash, versions);
+    }
+    save_user_data(&store, Some(path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn override_roundtrip_preserves_settings_tags_and_unreadable_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("user_data.json");
+        let hash = "b".repeat(64);
+        let mut original = UserDataStore::default();
+        original.mod_tags.insert(hash.clone(), vec!["tag".into()]);
+        original.settings.modrinth_lookup = false;
+        save_user_data(&original, Some(&path)).unwrap();
+        let versions = vec!["26.4".into(), "26.3".into()];
+        set_override_at(&path, hash.clone(), versions.clone()).unwrap();
+        assert_eq!(
+            load_user_data(Some(&path)).minecraft_version_overrides[&hash],
+            versions
+        );
+        set_override_at(&path, hash.clone(), vec![]).unwrap();
+        assert_eq!(load_user_data(Some(&path)), original);
+        std::fs::write(&path, b"{").unwrap();
+        assert!(set_override_at(&path, hash, versions).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"{");
+    }
+}

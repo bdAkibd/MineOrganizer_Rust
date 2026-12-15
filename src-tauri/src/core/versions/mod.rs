@@ -1,4 +1,5 @@
 //! Minecraft version predicates. An unrecognised expression is distinct from a mismatch.
+pub mod compatibility;
 use crate::models::mod_file::VersionRule;
 use std::cmp::Ordering::{self, Equal, Greater, Less};
 

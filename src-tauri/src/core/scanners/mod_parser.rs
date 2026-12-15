@@ -249,6 +249,82 @@ fn raw_requirement(value: &serde_json::Value) -> String {
         .unwrap_or_else(|| value.to_string())
 }
 
+fn provided_ids(
+    obj: &serde_json::Value,
+    version: &str,
+) -> std::collections::HashMap<String, String> {
+    obj.get("provides")
+        .and_then(|a| a.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            let id = v.as_str().or_else(|| v.get("id")?.as_str())?;
+            let ver = v.get("version").and_then(|x| x.as_str()).unwrap_or(version);
+            Some((id.to_lowercase(), clean_version(ver)))
+        })
+        .collect()
+}
+
+/// Only inspect nested libraries listed by the loader. Never extract files to disk.
+fn bundled_providers(
+    archive: &mut ZipArchive<File>,
+    descriptor: &serde_json::Value,
+    version: &str,
+) -> std::collections::HashMap<String, String> {
+    let mut ids = provided_ids(descriptor, version);
+    let mut budget = 64 * 1024 * 1024u64;
+    let entries = descriptor
+        .get("jars")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten();
+    for entry in entries.take(512) {
+        let Some(name) = entry.as_str().or_else(|| entry.get("file")?.as_str()) else {
+            continue;
+        };
+        let Ok(file) = archive.by_name(name) else {
+            continue;
+        };
+        if file.size() > budget {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        let result = file.take(budget + 1).read_to_end(&mut bytes);
+        budget = budget.saturating_sub(bytes.len() as u64);
+        if result.is_err() {
+            continue;
+        }
+        let Ok(mut nested) = ZipArchive::new(std::io::Cursor::new(bytes)) else {
+            continue;
+        };
+        for desc in ["fabric.mod.json", "quilt.mod.json"] {
+            let Ok(file) = nested.by_name(desc) else {
+                continue;
+            };
+            let mut body = String::new();
+            if file.take(512 * 1024).read_to_string(&mut body).is_err() {
+                continue;
+            }
+            let Ok(raw) = serde_json::from_str::<serde_json::Value>(&body) else {
+                continue;
+            };
+            let obj = raw.get("quilt_loader").unwrap_or(&raw);
+            let Some(id) = obj.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let ver = clean_version(
+                obj.get("version")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default(),
+            );
+            ids.extend(provided_ids(obj, &ver));
+            ids.insert(id.to_lowercase(), ver);
+            break;
+        }
+    }
+    ids
+}
+
 fn parse_fabric_json(
     archive: &mut ZipArchive<File>,
     names: &HashSet<String>,
@@ -279,17 +355,22 @@ fn parse_fabric_json(
     let mut mc_versions = Vec::new();
 
     let mut mc_rule = None;
-    if let Some(depends) = val.get("depends").and_then(|d| d.as_object()) {
+    for (field, incompatible) in [("depends", false), ("breaks", true)] {
+        let Some(depends) = val.get(field).and_then(|d| d.as_object()) else {
+            continue;
+        };
         for (dep_id, dep_ver) in depends {
             let ver_str = raw_requirement(dep_ver);
-            if dep_id == "minecraft" {
+            if dep_id == "minecraft" && !incompatible {
                 mc_rule = Some(rule_from_json(dep_ver, false, &mut mc_versions));
             } else {
                 dependencies.push(ModDependency {
                     target: dep_id.as_str().into(),
                     id: dep_id.clone(),
                     version_requirement: Some(ver_str),
-                    required: true,
+                    required: !incompatible,
+                    incompatible,
+                    rule: Some(rule_from_json(dep_ver, false, &mut Vec::new())),
                 });
             }
         }
@@ -303,6 +384,7 @@ fn parse_fabric_json(
         version: clean_version(&version),
         description,
         loaders: vec!["Fabric".to_string()],
+        provides: bundled_providers(archive, &val, &version),
         mc_versions,
         mc_rule,
         dependencies,
@@ -354,7 +436,10 @@ fn parse_quilt_json(
     let mut dependencies = Vec::new();
     let mut mc_versions = Vec::new();
     let mut constraints = Vec::new();
-    if let Some(depends) = quilt.get("depends").and_then(|d| d.as_array()) {
+    for (field, incompatible) in [("depends", false), ("breaks", true)] {
+        let Some(depends) = quilt.get(field).and_then(|d| d.as_array()) else {
+            continue;
+        };
         for item in depends {
             // Each nested dependency array represents alternatives.
             let alternatives = item
@@ -375,7 +460,7 @@ fn parse_quilt_json(
                         .get("optional")
                         .and_then(|v| v.as_bool())
                         .unwrap_or(false);
-                if dep_id == "minecraft" {
+                if dep_id == "minecraft" && !incompatible {
                     let rule = versions
                         .map(|v| rule_from_json(v, true, &mut mc_versions))
                         .unwrap_or_else(|| VersionRule::Quilt("*".into()));
@@ -389,7 +474,9 @@ fn parse_quilt_json(
                         target: dep_id.into(),
                         id: dep_id.to_owned(),
                         version_requirement: versions.map(raw_requirement),
-                        required: !conditional && alternatives.len() == 1,
+                        required: !incompatible && !conditional && alternatives.len() == 1,
+                        incompatible: incompatible && !conditional && alternatives.len() == 1,
+                        rule: versions.map(|v| rule_from_json(v, true, &mut Vec::new())),
                     });
                 }
             }
@@ -411,6 +498,7 @@ fn parse_quilt_json(
         version: clean_version(&version),
         description,
         loaders: vec!["Quilt".to_string()],
+        provides: bundled_providers(archive, quilt, &version),
         mc_versions,
         mc_rule,
         dependencies,
@@ -491,7 +579,9 @@ fn parse_forge_toml(
                         .and_then(|v| v.as_bool())
                         .unwrap_or(false)
                 };
-                if dep_id.eq_ignore_ascii_case("minecraft") {
+                let incompatible =
+                    neo && dep.get("type").and_then(|v| v.as_str()) == Some("incompatible");
+                if dep_id.eq_ignore_ascii_case("minecraft") && !incompatible {
                     if let Some(s) = range {
                         metadata.mc_versions.push(s.into());
                         rules.push(VersionRule::Maven(s.into()));
@@ -502,6 +592,8 @@ fn parse_forge_toml(
                         id: dep_id.into(),
                         version_requirement: range.map(str::to_string),
                         required,
+                        incompatible,
+                        rule: range.map(|s| VersionRule::Maven(s.into())),
                     });
                 }
             }
@@ -516,6 +608,8 @@ fn parse_forge_toml(
                 target: DependencyTarget::Java,
                 id: "java".into(),
                 version_requirement: Some(java.to_string()),
+                rule: Some(VersionRule::Maven(java.into())),
+                incompatible: false,
                 required: true,
             });
         }
@@ -801,103 +895,4 @@ fn extract_fallback_icon(
     None
 }
 
-/// Check mod compatibility with an instance's Minecraft version, loader, and available dependencies.
-pub fn check_mod_compatibility(
-    metadata: &ModMetadata,
-    minecraft_version: &str,
-    loader: &str,
-    available_mod_ids: Option<&HashSet<String>>,
-) -> (String, String) {
-    if metadata.kind == "Plugin" {
-        return (
-            "Server plugin".to_string(),
-            "plugin.yml was found. This is a Bukkit/Spigot/Paper server plugin, not a client mod."
-                .to_string(),
-        );
-    }
-
-    if !metadata.issues.is_empty() {
-        return ("Unknown".into(), metadata.issues.join(", "));
-    }
-
-    let norm_loader = loader.to_lowercase();
-    let mod_loaders: Vec<String> = metadata.loaders.iter().map(|l| l.to_lowercase()).collect();
-
-    // Loader check
-    if (norm_loader == "fabric"
-        || norm_loader == "quilt"
-        || norm_loader == "forge"
-        || norm_loader == "neoforge")
-        && !mod_loaders.is_empty()
-        && !mod_loaders.contains(&norm_loader)
-    {
-        return (
-            "Incompatible".to_string(),
-            format!(
-                "Metadata specifies loader: {}.",
-                metadata.loaders.join(", ")
-            ),
-        );
-    }
-
-    // Minecraft version check
-    if metadata.mc_rule.is_some() || !metadata.mc_versions.is_empty() {
-        let result = match &metadata.mc_rule {
-            Some(rule) => crate::core::versions::matches(minecraft_version, rule),
-            None => Some(
-                metadata
-                    .mc_versions
-                    .iter()
-                    .any(|r| version_matches(minecraft_version, r)),
-            ),
-        };
-        if result.is_none() {
-            return ("Unknown".into(), "Unsupported version constraint".into());
-        }
-        if result == Some(false) {
-            return (
-                "Incompatible".to_string(),
-                format!(
-                    "Minecraft version {} does not match range: {}.",
-                    minecraft_version,
-                    metadata.mc_versions.join(", ")
-                ),
-            );
-        }
-    }
-
-    if metadata.mc_versions.is_empty() && metadata.mc_rule.is_none() {
-        return ("Unknown".into(), "No Minecraft requirement found".into());
-    }
-
-    // Missing dependencies check
-    if let Some(available) = available_mod_ids {
-        let mut missing = Vec::new();
-        for dep in &metadata.dependencies {
-            if dep.required {
-                let id_lower = dep.id.to_lowercase();
-                if dep.target == DependencyTarget::Mod
-                    && id_lower != "minecraft"
-                    && !available.contains(&id_lower)
-                {
-                    missing.push(dep.id.clone());
-                }
-            }
-        }
-        if !missing.is_empty() {
-            return (
-                "Missing dependencies".to_string(),
-                format!(
-                    "Required dependencies were not selected: {}.",
-                    missing.join(", ")
-                ),
-            );
-        }
-    }
-
-    (
-        "Likely compatible".to_string(),
-        "Metadata found no conflict with Minecraft, the loader, or known required dependencies."
-            .to_string(),
-    )
-}
+pub use crate::core::versions::compatibility::legacy as check_mod_compatibility;

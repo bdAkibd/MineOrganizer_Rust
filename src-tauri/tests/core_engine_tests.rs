@@ -129,6 +129,7 @@ fn test_check_mod_compatibility() {
             id: "fabric-api".to_string(),
             version_requirement: None,
             required: true,
+            ..Default::default()
         }],
         icon_url: None,
         homepage: None,

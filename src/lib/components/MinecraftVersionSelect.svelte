@@ -16,9 +16,11 @@
     value = $bindable('all'),
     onchange,
     profileMode = false,
+    placeholder,
   }: {
     value?: string;
     profileMode?: boolean;
+    placeholder?: string;
     onchange?: (ver: string) => void;
   } = $props();
 
@@ -59,7 +61,7 @@
   }
 
   function handleSelect(ver: string) {
-    value = ver;
+    if (!placeholder) value = ver;
     isOpen = false;
     onchange?.(ver);
   }
@@ -117,7 +119,7 @@
     <Tag class="w-3.5 h-3.5 text-zinc-400 shrink-0" />
 
     {#if value === 'all' || !value}
-      <span class="text-zinc-300 font-medium">{t(profileMode ? 'Not detected' : 'All Versions')}</span>
+      <span class="text-zinc-300 font-medium">{placeholder ?? t(profileMode ? 'Not detected' : 'All Versions')}</span>
     {:else}
       <span class="font-mono font-bold text-zinc-100">{value}</span>
       {#if currentType}
@@ -238,6 +240,7 @@
       </div>
 
       <!-- Quick Reset Option -->
+      {#if !placeholder}
       <div class="px-2 pt-2 pb-1 border-b border-zinc-800/60">
         <button
           type="button"
@@ -257,6 +260,7 @@
         </button>
       </div>
 
+      {/if}
       <!-- Versions List -->
       <div class="{profileMode ? 'max-h-[18vh]' : 'max-h-64'} overflow-y-auto p-1 space-y-0.5">
         {#if filteredVersions.length === 0}

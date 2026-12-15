@@ -6,7 +6,7 @@ import type {
   Instance,
   ModFile,
   ModrinthSearchResult,
-  Profile,
+  Profile, Publication,
   UserDataStore,
   VirtualizationPlan,
 } from './types';
@@ -34,8 +34,52 @@ class AppState {
       library_dir: null,
       custom_game_dirs: [],
       close_launcher_on_apply: false,
+      modrinth_lookup: true,
     },
   });
+
+  publications = $state.raw<Record<string, Publication>>({});
+  lookupBusy = $state(false);
+  lookupError = $state<string | null>(null);
+  includeUnknown = $state(false);
+  private lookupId = 0;
+  private scanId = 0;
+
+  async resolvePublications(force = false) {
+    const id = ++this.lookupId;
+    const hashes = [...new Set(this.libraryMods.map(m => m.sha1))];
+    this.lookupBusy = true;
+    this.lookupError = null;
+    try {
+      if (!hashes.length) {
+        this.publications = {};
+        return;
+      }
+      const cached = await api.lookupPublications(hashes, false, false);
+      if (id !== this.lookupId) return;
+      this.publications = cached.publications;
+      if (!this.userData.settings.modrinth_lookup) return;
+      const result = await api.lookupPublications(hashes, true, force);
+      if (id !== this.lookupId) return;
+      this.publications = result.publications;
+      this.lookupError = result.error;
+    } catch (e) {
+      if (id === this.lookupId) this.lookupError = 'lookup_failed';
+      console.warn('Publication lookup failed', e);
+    } finally {
+      if (id === this.lookupId) this.lookupBusy = false;
+    }
+  }
+
+  async setVersionOverride(hash: string, versions: string[]) {
+    try {
+      await api.setMinecraftOverride(hash, versions);
+      if (versions.length) this.userData.minecraft_version_overrides[hash] = versions;
+      else delete this.userData.minecraft_version_overrides[hash];
+    } catch {
+      this.showToast(i18n.t('override_failed'), 'error');
+    }
+  }
 
   // Selection
   selectedMod = $state<ModFile | null>(null);
@@ -138,14 +182,6 @@ class AppState {
         }
       }
 
-      // Loader
-      if (this.selectedLoader !== 'all') {
-        const modLoaders = mod.metadata.loaders.map((l) => l.toLowerCase());
-        if (!modLoaders.includes(this.selectedLoader.toLowerCase())) {
-          return false;
-        }
-      }
-
       // Tag
       if (this.selectedTag !== 'all') {
         const hash = mod.sha256 || mod.sha1;
@@ -217,10 +253,16 @@ class AppState {
   }
 
   async refreshLibraryMods() {
+    const id = ++this.scanId;
     try {
       const libDir = this.userData.settings.library_dir || './mods_library';
       const mods = await api.scanLibraryMods(libDir);
+      if (id !== this.scanId) return;
       this.libraryMods = mods;
+      if (this.selectedMod) {
+        this.selectedMod = mods.find(m => m.sha1 === this.selectedMod?.sha1) ?? null;
+      }
+      void this.resolvePublications();
     } catch (e: any) {
       console.warn('Library scan warning:', e);
     }
@@ -372,7 +414,11 @@ class AppState {
   async saveSettings(newSettings: AppSettings) {
     try {
       await api.saveAppSettings(newSettings);
-      this.userData.settings = newSettings;
+      const changedDir = this.userData.settings.library_dir !== newSettings.library_dir;
+      const changedLookup = this.userData.settings.modrinth_lookup !== newSettings.modrinth_lookup;
+      this.userData.settings = { ...newSettings };
+      if (changedDir) void this.refreshLibraryMods();
+      else if (changedLookup) void this.resolvePublications();
       i18n.setLocale(newSettings.locale);
       this.showToast('Settings saved', 'success');
     } catch (e: any) {

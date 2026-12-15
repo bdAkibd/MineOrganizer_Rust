@@ -1,10 +1,9 @@
-use std::collections::HashSet;
 use std::path::PathBuf;
 use tauri::command;
 
 use crate::core::scanners::mod_cache::{default_mod_cache_path, scan_mods_dir_cached};
-use crate::core::scanners::mod_parser::{check_mod_compatibility, parse_mod_jar};
-use crate::models::mod_file::{ModFile, ModMetadata};
+use crate::core::scanners::mod_parser::parse_mod_jar;
+use crate::models::mod_file::ModFile;
 
 #[command]
 pub async fn scan_library_mods(dir_path: String) -> Result<Vec<ModFile>, String> {
@@ -21,17 +20,6 @@ pub async fn parse_single_mod(file_path: String) -> Result<ModFile, String> {
     tokio::task::spawn_blocking(move || parse_mod_jar(&PathBuf::from(&file_path)))
         .await
         .map_err(|e| format!("Parse mod task failed: {}", e))?
-}
-
-#[command]
-pub fn check_mod_compatibility_cmd(
-    metadata: ModMetadata,
-    minecraft_version: String,
-    loader: String,
-    available_ids: Vec<String>,
-) -> (String, String) {
-    let avail_set: HashSet<String> = available_ids.into_iter().map(|id| id.to_lowercase()).collect();
-    check_mod_compatibility(&metadata, &minecraft_version, &loader, Some(&avail_set))
 }
 
 #[command]

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import type { versionChecks } from '$lib/versionChecks.svelte';
+  import CompatibilityBadge from '$lib/components/CompatibilityBadge.svelte';
+  import MinecraftVersionSelect from '$lib/components/MinecraftVersionSelect.svelte';
   import { appState } from '$lib/store.svelte';
   import { t } from '$lib/i18n.svelte';
   import { checkModUpdates, isNetworkError } from '$lib/api';
@@ -25,6 +28,23 @@
   const modHash = $derived(mod?.sha256 || mod?.sha1 || '');
   const isActive = $derived(mod ? appState.isModActiveInProfile(mod) : false);
   const tags = $derived<string[]>(modHash ? (appState.userData.mod_tags[modHash] || []) : []);
+
+  let { report }: { report: ReturnType<typeof versionChecks> } = $props();
+  const publication = $derived(mod ? appState.publications[mod.sha1] : undefined);
+  const overrideKey = $derived(mod && !appState.userData.minecraft_version_overrides[modHash] &&
+    appState.userData.minecraft_version_overrides[mod.sha1] ? mod.sha1 : modHash);
+  const overrides = $derived(appState.userData.minecraft_version_overrides[overrideKey] ?? []);
+  let saving = $state(false);
+
+  async function changeVersions(next: string[]) {
+    if (!overrideKey || saving) return;
+    saving = true;
+    try {
+      await appState.setVersionOverride(overrideKey, next);
+    } finally {
+      saving = false;
+    }
+  }
 
   function handleAddTag() {
     if (!newTagInput.trim() || !modHash) return;
@@ -131,6 +151,40 @@
         </button>
       </div>
 
+      <section>
+        <CompatibilityBadge report={report(mod)} expanded />
+      </section>
+      {#if publication}
+        <section class="space-y-2 text-xs">
+          <h4 class="text-zinc-200 font-semibold">Modrinth · {publication.version_number} · {publication.version_type}</h4>
+          <p class="text-zinc-400 break-words">{publication.loaders.join(', ')} · {publication.game_versions.join(', ')}</p>
+          <p class="text-[11px] text-zinc-500">{t('Last successful update')} · {new Date(publication.checked_at).toLocaleString()}</p>
+        </section>
+      {/if}
+
+      <section class="space-y-2">
+        <h4 class="text-zinc-200 font-semibold">{t('manual_versions')}</h4>
+        <div class="flex flex-wrap gap-1">
+          {#each overrides as id}
+            <button disabled={saving} class="inline-flex items-center gap-1 rounded bg-violet-500/15 text-violet-300 px-2 py-1"
+              onclick={() => changeVersions(overrides.filter(v => v !== id))}>{id}<X class="w-3 h-3" /></button>
+          {/each}
+        </div>
+        <div class="flex items-center gap-3">
+          {#if !saving}
+            {#key overrideKey + overrides.join(',')}
+              <MinecraftVersionSelect profileMode placeholder={t('add_version')}
+                onchange={v => v !== 'all' && !overrides.includes(v) && changeVersions([...overrides, v])} />
+            {/key}
+          {/if}
+          {#if overrides.length}
+            <button disabled={saving} class="text-violet-400 hover:underline" onclick={() => changeVersions([])}>
+              {t('reset_versions')}
+            </button>
+          {/if}
+        </div>
+      </section>
+
       <!-- Description -->
       {#if mod.metadata.description}
         <div class="space-y-1.5">
@@ -145,7 +199,7 @@
       <div class="grid grid-cols-2 gap-3">
         <div class="p-3 bg-zinc-900/40 border border-zinc-800/60 rounded-xl space-y-1">
           <div class="text-[10px] text-zinc-500 uppercase">{t('Version')}</div>
-          <div class="font-mono text-zinc-200 font-medium">{mod.metadata.version || t('Not detected')}</div>
+          <div class="font-mono text-zinc-200 font-medium">{mod.metadata.version || publication?.version_number || t('Not detected')}</div>
           {#if mod.metadata.filename_only && mod.metadata.version}
             <span class="text-amber-400">{t('Inferred from filename')}</span>
           {/if}
@@ -203,7 +257,7 @@
               <div class="p-2 bg-zinc-900/60 border border-zinc-800 rounded-lg flex items-center justify-between text-[11px]">
                 <span class="font-mono text-zinc-200">{dep.id} {dep.version_requirement ?? ''}</span>
                 <span class="px-1.5 py-0.5 rounded text-[10px] {dep.required ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30' : 'bg-zinc-800 text-zinc-400'}">
-                  {dep.required ? t('Required') : t('Optional')}
+                  {dep.incompatible ? t('Incompatible') : dep.required ? t('Required') : t('Optional')}
                 </span>
               </div>
             {/each}

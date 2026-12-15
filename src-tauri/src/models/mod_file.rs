@@ -40,6 +40,10 @@ pub struct ModDependency {
     pub version_requirement: Option<String>,
     #[serde(default)]
     pub required: bool,
+    #[serde(default)]
+    pub incompatible: bool,
+    #[serde(default)]
+    pub rule: Option<VersionRule>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -66,6 +70,8 @@ pub struct ModMetadata {
     pub filename_only: bool,
     #[serde(default)]
     pub dependencies: Vec<ModDependency>,
+    #[serde(default)]
+    pub provides: std::collections::HashMap<String, String>,
     #[serde(default)]
     pub icon_url: Option<String>,
     #[serde(default)]

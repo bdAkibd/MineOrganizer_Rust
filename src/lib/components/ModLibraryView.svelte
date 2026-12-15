@@ -1,6 +1,7 @@
 <script lang="ts">
+  import CompatibilityBadge from '$lib/components/CompatibilityBadge.svelte';
   import MinecraftVersionSelect from '$lib/components/MinecraftVersionSelect.svelte';
-  import { versionChecks } from '$lib/versionChecks.svelte';
+  import type { versionChecks } from '$lib/versionChecks.svelte';
   import { appState } from '$lib/store.svelte';
   import { t } from '$lib/i18n.svelte';
   import type { ModFile } from '$lib/types';
@@ -8,13 +9,9 @@
     Boxes,
     Filter,
     Tag,
-    CheckCircle2,
     AlertCircle,
-    XCircle,
-    Server,
     ExternalLink,
     ChevronRight,
-    HelpCircle,
     FileBox,
     Plus,
     Upload,
@@ -190,34 +187,11 @@
     return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
   }
 
-  const profileMatch = versionChecks(() => appState.profileVersion(appState.activeProfile), () => appState.libraryMods);
-  const filterMatch = versionChecks(() => appState.selectedMcVersion, () => appState.libraryMods);
-  const visibleMods = $derived(appState.selectedMcVersion === 'all'
-    ? appState.filteredMods : appState.filteredMods.filter(mod => filterMatch(mod) !== false));
-
-  function getStatusBadge(mod: ModFile): { label: string; color: string; icon: any } {
-    if (mod.metadata.kind === 'Plugin') {
-      return { label: 'Server plugin', color: 'bg-blue-500/10 text-blue-400 border-blue-500/30', icon: Server };
-    }
-
-    const currentProf = appState.activeProfile;
-    const currentLoader = currentProf?.loader;
-
-    const modLoaders = mod.metadata.loaders.map((l) => l.toLowerCase());
-    if (currentLoader && modLoaders.length > 0 && !modLoaders.includes(currentLoader.toLowerCase())) {
-      return { label: 'Incompatible', color: 'bg-rose-500/10 text-rose-400 border-rose-500/30', icon: XCircle };
-    }
-
-    const match = profileMatch(mod);
-    if (match === null || mod.metadata.issues.length) {
-      return { label: 'Unknown', color: 'bg-zinc-800 text-zinc-400 border-zinc-700', icon: HelpCircle };
-    }
-    if (!match) {
-      return { label: 'Incompatible', color: 'bg-rose-500/10 text-rose-400 border-rose-500/30', icon: XCircle };
-    }
-
-    return { label: 'Likely compatible', color: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30', icon: CheckCircle2 };
-  }
+  let { report }: { report: ReturnType<typeof versionChecks> } = $props();
+  const visibleMods = $derived.by(() => {
+    if (appState.selectedMcVersion === 'all' && appState.selectedLoader === 'all') return appState.filteredMods;
+    return appState.filteredMods.filter(mod => report(mod)?.filter_match ?? appState.includeUnknown);
+  });
 </script>
 
 <div
@@ -278,6 +252,13 @@
 
       <!-- MC Version dropdown -->
       <MinecraftVersionSelect bind:value={appState.selectedMcVersion} />
+
+      {#if appState.selectedMcVersion !== 'all' || appState.selectedLoader !== 'all'}
+        <label class="inline-flex items-center gap-1.5 text-xs text-zinc-400 cursor-pointer">
+          <input type="checkbox" class="accent-violet-600" bind:checked={appState.includeUnknown} />
+          {t('include_unknown')}
+        </label>
+      {/if}
 
       <!-- Tag filter -->
       {#if appState.allTags.length > 0}
@@ -349,8 +330,6 @@
         <tbody class="divide-y divide-[#27272a]/40 text-zinc-300">
           {#each visibleMods as mod}
             {@const isActive = appState.isModActiveInProfile(mod)}
-            {@const badge = getStatusBadge(mod)}
-            {@const BadgeIcon = badge.icon}
             {@const isSelected = appState.selectedMod?.file_name === mod.file_name}
 
             <tr
@@ -398,14 +377,14 @@
               <!-- Version -->
               <td class="py-2.5 px-3 font-mono text-zinc-300">
                 <span class="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[11px]">
-                  {mod.metadata.version || t('Not detected')}
+                  {mod.metadata.version || appState.publications[mod.sha1]?.version_number || t('Not detected')}
                 </span>
               </td>
 
               <!-- Loaders -->
               <td class="py-2.5 px-3">
                 <div class="flex flex-wrap gap-1">
-                  {#each mod.metadata.loaders as ldr}
+                  {#each appState.publications[mod.sha1]?.loaders ?? mod.metadata.loaders as ldr}
                     <span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-zinc-800/80 text-zinc-300 border border-zinc-700/50">
                       {ldr}
                     </span>
@@ -417,10 +396,7 @@
 
               <!-- Status Badge -->
               <td class="py-2.5 px-3">
-                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border {badge.color}">
-                  <BadgeIcon class="w-3 h-3" />
-                  <span>{t(badge.label)}</span>
-                </span>
+                <CompatibilityBadge report={report(mod)} />
               </td>
 
               <!-- Size -->

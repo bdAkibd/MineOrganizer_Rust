@@ -1,7 +1,7 @@
+use super::profile::Profile;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use super::profile::Profile;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AppSettings {
@@ -15,6 +15,12 @@ pub struct AppSettings {
     pub custom_game_dirs: Vec<PathBuf>,
     #[serde(default)]
     pub close_launcher_on_apply: bool,
+    #[serde(default = "default_lookup")]
+    pub modrinth_lookup: bool,
+}
+
+fn default_lookup() -> bool {
+    true
 }
 
 fn default_locale() -> String {
@@ -29,6 +35,7 @@ impl Default for AppSettings {
             library_dir: None,
             custom_game_dirs: Vec::new(),
             close_launcher_on_apply: false,
+            modrinth_lookup: default_lookup(),
         }
     }
 }

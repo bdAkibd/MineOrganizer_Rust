@@ -15,6 +15,8 @@ export interface ModDependency {
   id: string;
   version_requirement?: string | null;
   required: boolean;
+  incompatible: boolean;
+  rule?: VersionRule | null;
 }
 
 export type VersionRule =
@@ -34,6 +36,7 @@ export interface ModMetadata {
   loaders: string[];
   mc_versions: string[];
   dependencies: ModDependency[];
+  provides: Record<string, string>;
   icon_url?: string | null;
   homepage?: string | null;
   source_url?: string | null;
@@ -77,6 +80,7 @@ export interface AppSettings {
   library_dir?: string | null;
   custom_game_dirs: string[];
   close_launcher_on_apply: boolean;
+  modrinth_lookup: boolean;
 }
 
 export interface UserDataStore {
@@ -180,6 +184,8 @@ export interface ModrinthDependencyItem {
 }
 
 export interface ModrinthVersion {
+  version_type: string;
+  date_published: string;
   version_id: string;
   project_id: string;
   name: string;
@@ -263,4 +269,46 @@ export interface ModpackImportResult {
   imported_shaderpacks_count: number;
   imported_saves_count: number;
   imported_mod_hashes: string[];
+}
+
+export interface Publication {
+  project_id: string;
+  version_id: string;
+  version_number: string;
+  version_type: string;
+  date_published: string;
+  game_versions: string[];
+  loaders: string[];
+  dependencies: ModrinthDependencyItem[];
+  source: string;
+  checked_at: string;
+}
+
+export type CompatibilityStatus = 'supported' | 'likely' | 'incompatible' | 'unknown' |
+  'missing' | 'dependency_version' | 'wrong_loader' | 'conflict' | 'plugin' | 'damaged';
+
+export interface CompatibilityReport {
+  status: CompatibilityStatus;
+  reason: string;
+  source: 'manual' | 'modrinth' | 'jar' | 'filename' | 'profile' | 'none_known';
+  detail: string;
+  warnings: string[];
+  filter_match: boolean | null;
+}
+
+export interface CompatibilityInput {
+  hash: string;
+  sha1: string;
+  metadata: ModMetadata;
+  publication?: Publication;
+  overrides: string[];
+}
+
+export interface CompatibilityContext {
+  version: string | null;
+  loader?: string | null;
+  loader_version?: string | null;
+  selected?: string[];
+  filter_version?: string;
+  filter_loader?: string;
 }

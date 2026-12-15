@@ -1,6 +1,5 @@
 use crate::core::network::minecraft_versions::{self, Catalog};
-use crate::core::versions::matches;
-use crate::models::mod_file::VersionRule;
+use crate::core::versions::compatibility::{Candidate, Context, Report, evaluate};
 
 #[tauri::command]
 pub async fn load_minecraft_versions() -> Catalog {
@@ -13,9 +12,11 @@ pub async fn refresh_minecraft_versions(force: bool) -> Result<Option<Catalog>, 
 }
 
 #[tauri::command]
-pub async fn match_minecraft_versions(
-    version: String,
-    rules: Vec<VersionRule>,
-) -> Vec<Option<bool>> {
-    rules.iter().map(|r| matches(&version, r)).collect()
+pub async fn check_library_compatibility(
+    items: Vec<Candidate>,
+    context: Context,
+) -> Result<Vec<Report>, String> {
+    tokio::task::spawn_blocking(move || evaluate(&items, &context))
+        .await
+        .map_err(|e| e.to_string())
 }

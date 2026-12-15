@@ -11,7 +11,7 @@ use commands::instances::{
 };
 use commands::manual::get_user_manual_cmd;
 use commands::library::{
-    check_mod_compatibility_cmd, delete_mod_file_cmd, import_files_to_library_cmd,
+    delete_mod_file_cmd, import_files_to_library_cmd,
     parse_single_mod, save_binary_to_library_cmd, scan_library_mods,
 };
 use commands::modpacks::{
@@ -42,7 +42,9 @@ pub fn run() {
             greet,
             commands::versions::load_minecraft_versions,
             commands::versions::refresh_minecraft_versions,
-            commands::versions::match_minecraft_versions,
+            commands::versions::check_library_compatibility,
+            commands::modrinth::lookup_publications,
+            commands::profiles::set_minecraft_override,
             // Instances
             get_default_candidate_paths,
             get_default_prism_path,
@@ -52,7 +54,6 @@ pub fn run() {
             // Library
             scan_library_mods,
             parse_single_mod,
-            check_mod_compatibility_cmd,
             import_files_to_library_cmd,
             save_binary_to_library_cmd,
             delete_mod_file_cmd,

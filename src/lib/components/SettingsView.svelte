@@ -94,6 +94,25 @@
       {/if}
     </section>
 
+    <section class="p-5 rounded-2xl bg-zinc-900/60 border border-[#27272a] text-xs space-y-3">
+      <label class="flex gap-2 items-center text-zinc-200 cursor-pointer">
+        <input type="checkbox" class="accent-violet-600" bind:checked={currentSettings.modrinth_lookup} />
+        {t('lookup_enabled')}
+      </label>
+      <p class="text-zinc-400">{t('lookup_privacy')}</p>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-zinc-400">Modrinth · {Object.keys(appState.publications).length} / {appState.libraryMods.length}</span>
+        <button class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 disabled:opacity-50"
+          disabled={appState.lookupBusy || !currentSettings.modrinth_lookup || !appState.userData.settings.modrinth_lookup}
+          onclick={() => appState.resolvePublications(true)}>
+          {t('lookup_refresh')}{appState.lookupBusy ? '…' : ''}
+        </button>
+      </div>
+      {#if appState.lookupError}
+        <p role="status" class="text-amber-400">{t(appState.lookupError)}</p>
+      {/if}
+    </section>
+
     <!-- Paths Management -->
     <div class="p-5 rounded-2xl bg-zinc-900/60 border border-[#27272a] space-y-4">
       <div class="flex items-center gap-2 text-zinc-100 font-semibold text-xs">

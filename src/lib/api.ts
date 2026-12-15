@@ -1,6 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { MinecraftCatalog } from './minecraftVersions';
-import type { VersionRule } from './types';
 import type {
   AppSettings,
   CrashAnalysis,
@@ -8,7 +7,7 @@ import type {
   Instance,
   InstanceAssets,
   ModFile,
-  ModMetadata,
+  CompatibilityContext, CompatibilityInput, CompatibilityReport, Publication,
   ModpackExportReport,
   ModpackImportResult,
   ModpackInspectResult,
@@ -71,20 +70,6 @@ export async function scanLibraryMods(dirPath: string): Promise<ModFile[]> {
 
 export async function parseSingleMod(filePath: string): Promise<ModFile> {
   return invoke<ModFile>('parse_single_mod', { filePath });
-}
-
-export async function checkModCompatibility(
-  metadata: ModMetadata,
-  minecraftVersion: string,
-  loader: string,
-  availableIds: string[] = []
-): Promise<[string, string]> {
-  return invoke<[string, string]>('check_mod_compatibility_cmd', {
-    metadata,
-    minecraftVersion,
-    loader,
-    availableIds,
-  });
 }
 
 export async function importFilesToLibrary(
@@ -269,12 +254,12 @@ export async function getProjectVersions(
 }
 
 export async function downloadModrinthFile(
-  url: string,
+  version: ModrinthVersion,
   filename: string,
   destinationDir: string
 ): Promise<string> {
   return invoke<string>('download_modrinth_file_cmd', {
-    url,
+    version,
     filename,
     destinationDir,
   });
@@ -385,5 +370,10 @@ export async function getUserManual(locale?: string | null): Promise<string> {
 export const loadMinecraftVersions = () => invoke<MinecraftCatalog>('load_minecraft_versions');
 export const refreshMinecraftVersions = (force: boolean) =>
   invoke<MinecraftCatalog | null>('refresh_minecraft_versions', { force });
-export const matchMinecraftVersions = (version: string, rules: VersionRule[]) =>
-  invoke<(boolean | null)[]>('match_minecraft_versions', { version, rules });
+export const lookupPublications = (hashes: string[], online: boolean, force: boolean) =>
+  invoke<{ publications: Record<string, Publication>; error: string | null }>(
+    'lookup_publications', { hashes, online, force });
+export const setMinecraftOverride = (hash: string, versions: string[]) =>
+  invoke<void>('set_minecraft_override', { hash, versions });
+export const checkLibraryCompatibility = (items: CompatibilityInput[], context: CompatibilityContext) =>
+  invoke<CompatibilityReport[]>('check_library_compatibility', { items, context });

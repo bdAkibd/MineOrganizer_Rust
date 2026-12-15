@@ -15,6 +15,11 @@
 
   import { onMount } from 'svelte';
 
+  import { versionChecks } from '$lib/versionChecks.svelte';
+
+  const report = versionChecks(() => appState.activeProfile, true,
+    () => appState.activeTab === 'mods' || !!appState.selectedMod);
+
   onMount(() => {
     void appState.init();
     const timer = setInterval(() => void appState.refreshCatalog(), 60 * 60 * 1000);
@@ -36,7 +41,7 @@
     <!-- Active View Content -->
     <main class="flex-1 overflow-hidden relative">
       {#if appState.activeTab === 'mods'}
-        <ModLibraryView />
+        <ModLibraryView {report} />
       {:else if appState.activeTab === 'instances'}
         <InstancesView />
       {:else if appState.activeTab === 'profiles'}
@@ -51,7 +56,7 @@
     </main>
 
     <!-- Slide-over Drawer for Mod Details -->
-    <ModDetailDrawer />
+    <ModDetailDrawer {report} />
 
     <!-- Virtualization Preview & Confirmation Dialog -->
     <VirtualizationModal />

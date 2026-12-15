@@ -1,0 +1,139 @@
+{
+  "be03b9eb570c1e9df7593e68623f0fecbd039460": {
+    "project_id": "nmDcB62a",
+    "id": "rPmgLeZC",
+    "version_number": "5.25.2+mc1.20.1",
+    "version_type": "release",
+    "date_published": "2025-12-08T02:42:13.107581Z",
+    "dependencies": [],
+    "loaders": [
+      "fabric"
+    ],
+    "game_versions": [
+      "1.20.1"
+    ],
+    "files": [
+      {
+        "hashes": {
+          "sha512": "878e39d182767ffd08ad6a3539fae780739129db133abe02b9b73dc3df6e1ac9ddbe509620356b0aae5e7bfbed535d0e18741703334317a16fefef820269da2d",
+          "sha1": "be03b9eb570c1e9df7593e68623f0fecbd039460"
+        },
+        "filename": "modernfix-fabric-5.25.2+mc1.20.1.jar",
+        "size": 545175
+      }
+    ]
+  },
+  "4fa65e32dbf63a871a30fe8ec6fbff9a4b8d007d": {
+    "project_id": "lhGA9TYQ",
+    "id": "WbL7MStR",
+    "version_number": "9.2.14+fabric",
+    "version_type": "release",
+    "date_published": "2024-02-26T13:18:58.334386Z",
+    "dependencies": [
+      {
+        "version_id": null,
+        "project_id": "P7dR8mSH",
+        "file_name": null,
+        "dependency_type": "required"
+      }
+    ],
+    "loaders": [
+      "fabric",
+      "quilt"
+    ],
+    "game_versions": [
+      "1.20",
+      "1.20.1"
+    ],
+    "files": [
+      {
+        "hashes": {
+          "sha512": "4cb8f009fd522d68a795d2cf5a657bdbe248b32ba7c33cd968f5ab521e9d60e198f8a3f6c50e7d960a2b8f50375116be0db1fd44b5710ea758697d8ea70d15de",
+          "sha1": "4fa65e32dbf63a871a30fe8ec6fbff9a4b8d007d"
+        },
+        "filename": "architectury-9.2.14-fabric.jar",
+        "size": 585207
+      }
+    ]
+  },
+  "7b971a4a1b529d5d2390ceb6eaa3255cd63cd62c": {
+    "project_id": "u6dRKJwZ",
+    "id": "bTwbXhIB",
+    "version_number": "15.74.0.234",
+    "version_type": "beta",
+    "date_published": "2026-11-01T12:21:19.707215Z",
+    "dependencies": [
+      {
+        "version_id": null,
+        "project_id": "7tEfOcA7",
+        "file_name": null,
+        "dependency_type": "required"
+      },
+      {
+        "version_id": null,
+        "project_id": "BOHUKqOz",
+        "file_name": null,
+        "dependency_type": "optional"
+      }
+    ],
+    "loaders": [
+      "fabric"
+    ],
+    "game_versions": [
+      "1.20.1"
+    ],
+    "files": [
+      {
+        "hashes": {
+          "sha512": "40ca05e1a1cfe5bd9f79aa63e6a58ec0e428fe6f41328d6e9f5e901950a8b11c61d7736d54f399a4704b9974010147bee0e3a9a9567a3a0ece49c5a4311952e6",
+          "sha1": "7b971a4a1b529d5d2390ceb6eaa3255cd63cd62c"
+        },
+        "filename": "jei-1.20.1-fabric-15.74.0.234.jar",
+        "size": 4865333
+      }
+    ]
+  },
+  "9ff40c2c9c4d8c63e6c579f9918f1e5e78b6faef": {
+    "project_id": "sk9rgfiA",
+    "id": "kJkE9dfS",
+    "version_number": "0.3.25+mc1.20.1",
+    "version_type": "release",
+    "date_published": "2024-07-11T02:20:58.209322Z",
+    "dependencies": [
+      {
+        "version_id": null,
+        "project_id": "Bh37bMuy",
+        "file_name": null,
+        "dependency_type": "incompatible"
+      },
+      {
+        "version_id": null,
+        "project_id": "Orvt0mRa",
+        "file_name": null,
+        "dependency_type": "incompatible"
+      },
+      {
+        "version_id": null,
+        "project_id": "AANobbMI",
+        "file_name": null,
+        "dependency_type": "incompatible"
+      }
+    ],
+    "loaders": [
+      "fabric"
+    ],
+    "game_versions": [
+      "1.20.1"
+    ],
+    "files": [
+      {
+        "hashes": {
+          "sha1": "9ff40c2c9c4d8c63e6c579f9918f1e5e78b6faef",
+          "sha512": "f7fdf23e685a3c0fa9e802e1541e58888e17d77521d4e52f04cec4a0b840b2eb2dbf615f65be74102645c4bc3aa6725cfcdcfd8a018e2dc1400dfb13de008271"
+        },
+        "filename": "embeddium-fabric-0.3.25+mc1.20.1.jar",
+        "size": 1414664
+      }
+    ]
+  }
+}
