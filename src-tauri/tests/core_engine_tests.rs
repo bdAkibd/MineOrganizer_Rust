@@ -387,7 +387,7 @@ use tauri_app_lib::core::modpacks::modpack_service::{
     export_profile_to_modpack, inspect_modpack, is_safe_relative_path, ModpackExportOptions,
 };
 use tauri_app_lib::core::storage::user_data_service::{
-    delete_profile, load_user_data, save_profile, save_settings, set_mod_tags,
+    delete_profile, edit_user_data, load_user_data, open_user_data, save_profile, set_mod_tags,
 };
 use tauri_app_lib::models::profile::Profile;
 use tauri_app_lib::models::user_data::AppSettings;
@@ -537,8 +537,8 @@ fn test_user_data_store_persistence() {
     let dir = tempdir().unwrap();
     let user_data_path = dir.path().join("user_data.json");
 
-    let mut store = load_user_data(Some(&user_data_path));
-    assert_eq!(store.profiles.len(), 0);
+    let store = open_user_data(&user_data_path).unwrap();
+    assert_eq!(store.data.profiles.len(), 0);
 
     // Add profile
     let prof = Profile {
@@ -558,20 +558,24 @@ fn test_user_data_store_persistence() {
         updated_at: String::new(),
     };
 
-    let saved = save_profile(&mut store, prof, Some(&user_data_path)).unwrap();
-    assert_eq!(saved.name, "Profile Alpha");
+    let saved = edit_user_data(&user_data_path, &store.revision, |s| save_profile(s, prof)).unwrap();
+    assert_eq!(saved.value.name, "Profile Alpha");
 
     // Add tags
-    set_mod_tags(&mut store, "hash123", vec!["optimization".to_string(), "client".to_string()], Some(&user_data_path)).unwrap();
+    let tagged = edit_user_data(&user_data_path, &saved.revision, |s| {
+        set_mod_tags(s, "hash123".into(), vec!["optimization".into(), "client".into()])
+    }).unwrap();
 
     // Save settings
-    let mut settings = AppSettings::default();
-    settings.locale = "ru".to_string();
-    settings.close_launcher_on_apply = true;
-    save_settings(&mut store, settings, Some(&user_data_path)).unwrap();
+    let settings = AppSettings {
+        locale: "ru".to_string(),
+        close_launcher_on_apply: true,
+        ..AppSettings::default()
+    };
+    let configured = edit_user_data(&user_data_path, &tagged.revision, |s| s.settings = settings).unwrap();
 
     // Reload from file to ensure atomic disk persistence
-    let reloaded = load_user_data(Some(&user_data_path));
+    let reloaded = load_user_data(Some(&user_data_path)).unwrap();
     assert_eq!(reloaded.profiles.len(), 1);
     assert_eq!(reloaded.profiles[0].name, "Profile Alpha");
     assert_eq!(reloaded.settings.locale, "ru");
@@ -579,10 +583,10 @@ fn test_user_data_store_persistence() {
     assert_eq!(reloaded.mod_tags.get("hash123").unwrap(), &vec!["optimization".to_string(), "client".to_string()]);
 
     // Delete profile
-    let deleted = delete_profile(&mut store, "p1", Some(&user_data_path)).unwrap();
-    assert!(deleted);
+    let deleted = edit_user_data(&user_data_path, &configured.revision, |s| delete_profile(s, "p1")).unwrap();
+    assert!(deleted.value);
 
-    let reloaded_after_delete = load_user_data(Some(&user_data_path));
+    let reloaded_after_delete = load_user_data(Some(&user_data_path)).unwrap();
     assert_eq!(reloaded_after_delete.profiles.len(), 0);
 }
 

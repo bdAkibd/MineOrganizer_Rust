@@ -4,9 +4,7 @@
   import type { MinecraftVersionItem } from '$lib/minecraftVersions';
   import { ChevronDown, Search, X, Check, Tag } from '@lucide/svelte';
 
-  const versions = $derived([...appState.catalog.versions].sort(
-    (a, b) => Date.parse(b.date) - Date.parse(a.date)
-  ));
+  const versions = $derived(appState.catalogVersions);
   const releases = $derived(versions.filter(v => v.type === 'release'));
   const betas = $derived(versions.filter(v => v.type === 'beta'));
   const alphas = $derived(versions.filter(v => v.type === 'alpha'));

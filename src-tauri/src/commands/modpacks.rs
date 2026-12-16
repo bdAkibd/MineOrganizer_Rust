@@ -28,7 +28,7 @@ pub async fn export_modpack_cmd(
     selected_saves: Option<Vec<String>>,
 ) -> Result<ModpackExportReport, String> {
     tokio::task::spawn_blocking(move || {
-        let store = load_user_data(None);
+        let store = load_user_data(None)?;
         let profile = store
             .profiles
             .iter()

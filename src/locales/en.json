@@ -647,5 +647,13 @@
   "import_reused": "Reused",
   "import_skipped": "Skipped",
   "import_errors": "Errors",
-  "invalid_filename": "Invalid file path"
+  "invalid_filename": "Invalid file path",
+  "data_access": "Cannot access the data file. Check folder permissions.",
+  "data_corrupt": "The data file is damaged and no usable backup was found. The original is unchanged.",
+  "data_missing": "The data file is missing. Restore a valid copy and retry.",
+  "data_version": "This data format is unsupported. Open the file in a compatible version of MineOrganizer.",
+  "data_write": "Could not finish saving. Check free space and folder permissions, then reload.",
+  "data_conflict": "The file changed elsewhere. Your edit was not saved. Reload the latest data.",
+  "recovered_missing": "The missing data file was restored from a backup. Recent changes may be missing.",
+  "recovered_corrupt": "Restored a backup. Recent changes may be missing. Damaged file saved at"
 }

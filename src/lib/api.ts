@@ -1,3 +1,4 @@
+import { StorageSession } from './storageSession';
 import { invoke } from '@tauri-apps/api/core';
 import type { MinecraftCatalog } from './minecraftVersions';
 import type {
@@ -307,29 +308,41 @@ export async function importModpack(
 // User Data & Profiles
 // ============================================================================
 
-export async function loadUserData(): Promise<UserDataStore> {
-  return invoke<UserDataStore>('load_user_data_cmd');
+interface StorageSnapshot {
+  data: UserDataStore;
+  revision: string;
+  status: 'ready' | 'first_run' | 'recovered_missing' | 'recovered_corrupt';
+  preserved_path: string | null;
 }
 
-export async function saveProfileItem(profile: Profile): Promise<Profile> {
-  return invoke<Profile>('save_profile_cmd', { profile });
+let session: StorageSession | undefined;
+
+export async function loadUserData() {
+  const snapshot = await invoke<StorageSnapshot>('load_user_data_cmd');
+  session = new StorageSession(snapshot.revision);
+  return snapshot;
 }
 
-export async function deleteProfileItem(profileId: string): Promise<boolean> {
-  return invoke<boolean>('delete_profile_cmd', { profileId });
+async function save<T>(command: string, args: Record<string, unknown>) {
+  if (!session) throw new Error('data_access');
+  return session.save<T>(revision =>
+    invoke<{ value: T; revision: string }>(command, { ...args, revision }));
 }
 
-export async function saveAppSettings(settings: AppSettings): Promise<boolean> {
-  return invoke<boolean>('save_settings_cmd', { settings });
-}
+export const saveProfileItem = (profile: Profile) =>
+  save<Profile>('save_profile_cmd', { profile });
 
-export async function setModTags(sha256: string, tags: string[]): Promise<boolean> {
-  return invoke<boolean>('set_mod_tags_cmd', { sha256, tags });
-}
+export const deleteProfileItem = (profileId: string) =>
+  save<boolean>('delete_profile_cmd', { profileId });
 
-export async function setActiveProfileItem(profileId: string | null): Promise<boolean> {
-  return invoke<boolean>('set_active_profile_cmd', { profileId });
-}
+export const saveAppSettings = (settings: AppSettings) =>
+  save<void>('save_settings_cmd', { settings });
+
+export const setModTags = (sha256: string, tags: string[]) =>
+  save<void>('set_mod_tags_cmd', { sha256, tags });
+
+export const setActiveProfileItem = (profileId: string | null) =>
+  save<void>('set_active_profile_cmd', { profileId });
 
 export async function getAppDataDir(): Promise<string> {
   return invoke<string>('get_app_data_dir_cmd');
@@ -354,6 +367,6 @@ export const lookupPublications = (hashes: string[], online: boolean, force: boo
   invoke<{ publications: Record<string, Publication>; error: string | null }>(
     'lookup_publications', { hashes, online, force });
 export const setMinecraftOverride = (hash: string, versions: string[]) =>
-  invoke<void>('set_minecraft_override', { hash, versions });
+  save<void>('set_minecraft_override', { hash, versions });
 export const checkLibraryCompatibility = (items: CompatibilityInput[], context: CompatibilityContext) =>
   invoke<CompatibilityReport[]>('check_library_compatibility', { items, context });

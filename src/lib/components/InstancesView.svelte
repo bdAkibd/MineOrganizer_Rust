@@ -63,10 +63,11 @@
         const currentCustom = [...appState.userData.settings.custom_game_dirs];
         if (!currentCustom.includes(customPathInput.trim())) {
           currentCustom.push(customPathInput.trim());
-          await appState.saveSettings({
+          const saved = await appState.saveSettings({
             ...appState.userData.settings,
             custom_game_dirs: currentCustom,
           });
+          if (!saved) return;
         }
         await appState.refreshInstances();
         appState.showToast(`Found ${discovered.length} environment(s)`, 'success');
@@ -79,13 +80,13 @@
     }
   }
 
-  function handleSelectForProfile(inst: Instance) {
+  async function handleSelectForProfile(inst: Instance) {
     const prof = appState.activeProfile;
     if (!prof) {
       appState.showToast('Please select a profile first', 'info');
       return;
     }
-    appState.saveProfileItem({
+    const saved = await appState.saveProfileItem({
       ...prof,
       instance_id: inst.id,
       instance_path: inst.path,
@@ -93,6 +94,7 @@
       loader: inst.loader,
       loader_version: inst.loader_version,
     });
+    if (!saved) return;
     appState.selectedInstance = inst;
     appState.showToast(`Linked "${inst.name}" to profile "${prof.name}"`, 'success');
   }

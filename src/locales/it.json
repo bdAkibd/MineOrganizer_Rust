@@ -621,5 +621,13 @@
   "import_reused": "Riutilizzati",
   "import_skipped": "Ignorati",
   "import_errors": "Errori",
-  "invalid_filename": "Percorso non valido"
+  "invalid_filename": "Percorso non valido",
+  "data_access": "Accesso ai dati negato. Verifica i permessi della cartella.",
+  "data_corrupt": "File danneggiato senza copia valida. L’originale è intatto.",
+  "data_missing": "File di dati mancante. Ripristina una copia e riprova.",
+  "data_version": "Formato non supportato. Usa una versione compatibile di MineOrganizer.",
+  "data_write": "Salvataggio non completato. Verifica spazio e permessi della cartella e ricarica.",
+  "data_conflict": "File modificato altrove. La modifica non è stata salvata. Ricarica i dati.",
+  "recovered_missing": "File mancante ripristinato dalla copia. Potrebbero mancare modifiche recenti.",
+  "recovered_corrupt": "Copia ripristinata. Potrebbero mancare modifiche recenti. Originale danneggiato salvato in"
 }

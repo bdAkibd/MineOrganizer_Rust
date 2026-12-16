@@ -1,6 +1,5 @@
 use crate::core::network::publications::{self, Lookup, Publication};
-use crate::core::storage::user_data_service::default_user_data_path;
-use crate::models::user_data::UserDataStore;
+use crate::core::storage::user_data_service::load_user_data;
 use std::path::Path;
 use tauri::command;
 
@@ -78,14 +77,9 @@ pub async fn lookup_publications(
     force: bool,
 ) -> Result<Lookup, String> {
     let enabled = if online {
-        match tokio::fs::read(default_user_data_path()).await {
-            Ok(bytes) => serde_json::from_slice::<UserDataStore>(&bytes)
-                .is_ok_and(|s| s.settings.modrinth_lookup),
-            Err(e) => {
-                e.kind() == std::io::ErrorKind::NotFound
-                    && UserDataStore::default().settings.modrinth_lookup
-            }
-        }
+        tokio::task::spawn_blocking(|| load_user_data(None))
+            .await
+            .is_ok_and(|data| data.is_ok_and(|s| s.settings.modrinth_lookup))
     } else {
         false
     };

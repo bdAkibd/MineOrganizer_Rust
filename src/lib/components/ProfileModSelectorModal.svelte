@@ -228,9 +228,8 @@
 
   const report = versionChecks(() => profile);
   async function setVersion(version: string) {
-    profile = await appState.saveProfileItem({
-      ...profile, minecraft_version: version === 'all' ? null : version,
-    });
+    profile = { ...profile, minecraft_version: version === 'all' ? null : version };
+    await appState.saveProfileItem(profile);
   }
 
 </script>

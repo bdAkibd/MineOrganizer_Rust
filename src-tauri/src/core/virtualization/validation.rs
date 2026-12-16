@@ -60,7 +60,13 @@ pub(super) fn check(
     let (publications, overrides) = if options.cache.is_some() {
         (
             cached_publications(),
-            load_user_data(None).minecraft_version_overrides,
+            match load_user_data(None) {
+                Ok(data) => data.minecraft_version_overrides,
+                Err(error) => {
+                    plan.errors.push(error);
+                    return;
+                }
+            },
         )
     } else {
         Default::default()

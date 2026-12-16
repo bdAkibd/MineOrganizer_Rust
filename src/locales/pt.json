@@ -621,5 +621,13 @@
   "import_reused": "Reutilizados",
   "import_skipped": "Ignorados",
   "import_errors": "Erros",
-  "invalid_filename": "Caminho inválido"
+  "invalid_filename": "Caminho inválido",
+  "data_access": "Não foi possível acessar os dados. Verifique as permissões da pasta.",
+  "data_corrupt": "Arquivo danificado sem cópia válida. O original está intacto.",
+  "data_missing": "Arquivo de dados ausente. Restaure uma cópia e tente novamente.",
+  "data_version": "Formato incompatível. Use uma versão compatível do MineOrganizer.",
+  "data_write": "Não foi possível concluir o salvamento. Verifique o espaço e as permissões da pasta e recarregue.",
+  "data_conflict": "O arquivo foi alterado externamente. Sua alteração não foi salva. Recarregue os dados.",
+  "recovered_missing": "Arquivo ausente restaurado da cópia. Podem faltar alterações recentes.",
+  "recovered_corrupt": "Cópia restaurada. Podem faltar alterações recentes. Original danificado salvo em"
 }

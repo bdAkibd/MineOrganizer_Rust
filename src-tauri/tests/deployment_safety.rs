@@ -300,3 +300,54 @@ fn rollback_failure_is_retryable_and_does_not_replace_user_content() {
     rollback_last(Some(&backup), None).unwrap();
     assert!(same_file::is_same_file(src, path).unwrap());
 }
+
+#[test]
+fn interrupted_apply_removes_new_links_and_restores_the_original_copy() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("source.jar");
+    let previous = dir.path().join("previous.jar");
+    let created = dir.path().join("created.jar");
+    fs::write(&source, b"original").unwrap();
+    fs::copy(&source, &previous).unwrap();
+    {
+        let mut guard = RollbackGuard::new();
+        guard
+            .record_remove(previous.clone(), source.clone(), "copy".into())
+            .unwrap();
+        fs::remove_file(&previous).unwrap();
+        fs::hard_link(&source, &created).unwrap();
+        guard
+            .record_create(created.clone(), source.clone(), "hardlink".into())
+            .unwrap();
+        // Another creation fails partway through the plan. Drop without commit.
+        assert!(fs::hard_link(&source, &created).is_err());
+    }
+    assert!(!created.exists());
+    assert_eq!(fs::read(&previous).unwrap(), b"original");
+    assert!(!same_file::is_same_file(previous, source).unwrap());
+}
+
+#[test]
+fn rollback_removes_only_the_recorded_symlink_and_preserves_its_target() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("source.jar");
+    let link = dir.path().join("link.jar");
+    fs::write(&source, b"source").unwrap();
+    #[cfg(windows)]
+    if let Err(e) = std::os::windows::fs::symlink_file(&source, &link) {
+        if e.raw_os_error() == Some(1314) {
+            eprintln!("Windows requires Developer Mode or the create symbolic links privilege");
+            return;
+        }
+        panic!("{e}");
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&source, &link).unwrap();
+    let mut guard = RollbackGuard::new();
+    guard
+        .record_create(link.clone(), source.clone(), "symlink".into())
+        .unwrap();
+    assert!(guard.execute_rollback().is_empty());
+    assert!(!link.is_symlink());
+    assert_eq!(fs::read(source).unwrap(), b"source");
+}

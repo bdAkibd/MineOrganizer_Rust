@@ -621,5 +621,13 @@
   "import_reused": "已复用",
   "import_skipped": "已跳过",
   "import_errors": "错误",
-  "invalid_filename": "文件路径无效"
+  "invalid_filename": "文件路径无效",
+  "data_access": "无法访问数据。请检查文件夹权限。",
+  "data_corrupt": "数据文件损坏，未找到有效备份。原文件保持不变。",
+  "data_missing": "数据文件丢失。请恢复副本后重试。",
+  "data_version": "不支持此格式。请使用兼容版本的 MineOrganizer。",
+  "data_write": "保存未完成。请检查可用空间和文件夹权限后重新加载。",
+  "data_conflict": "文件已在其他位置更改。本次修改未保存，请重新加载数据。",
+  "recovered_missing": "已从备份恢复缺失的文件，可能缺少最近的更改。",
+  "recovered_corrupt": "已恢复备份，可能缺少最近的更改。损坏的原文件保存在"
 }

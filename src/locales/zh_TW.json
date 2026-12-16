@@ -621,5 +621,13 @@
   "import_reused": "已重用",
   "import_skipped": "已略過",
   "import_errors": "錯誤",
-  "invalid_filename": "無效的檔案路徑"
+  "invalid_filename": "無效的檔案路徑",
+  "data_access": "無法存取資料。請檢查資料夾權限。",
+  "data_corrupt": "資料檔案損毀，找不到有效備份。原始檔案未變更。",
+  "data_missing": "資料檔案遺失。請還原副本後重試。",
+  "data_version": "不支援此格式。請使用相容版本的 MineOrganizer。",
+  "data_write": "儲存未完成。請檢查可用空間和資料夾權限後重新載入。",
+  "data_conflict": "檔案已在其他位置變更。本次修改未儲存，請重新載入資料。",
+  "recovered_missing": "已從備份還原遺失的檔案，可能缺少最近的變更。",
+  "recovered_corrupt": "已還原備份，可能缺少最近的變更。損毀的原始檔案儲存於"
 }

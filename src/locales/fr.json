@@ -621,5 +621,13 @@
   "import_reused": "Réutilisés",
   "import_skipped": "Ignorés",
   "import_errors": "Erreurs",
-  "invalid_filename": "Chemin de fichier invalide"
+  "invalid_filename": "Chemin de fichier invalide",
+  "data_access": "Accès impossible. Vérifiez les droits sur le dossier.",
+  "data_corrupt": "Fichier endommagé et aucune sauvegarde valide. L’original est intact.",
+  "data_missing": "Fichier de données absent. Restaurez une copie et réessayez.",
+  "data_version": "Format non pris en charge. Utilisez une version compatible de MineOrganizer.",
+  "data_write": "Échec de l’enregistrement. Vérifiez l’espace libre et les droits du dossier, puis rechargez.",
+  "data_conflict": "Fichier modifié ailleurs. Votre modification n’a pas été enregistrée. Rechargez les données.",
+  "recovered_missing": "Fichier manquant restauré depuis une sauvegarde. Des modifications récentes peuvent manquer.",
+  "recovered_corrupt": "Sauvegarde restaurée. Des modifications récentes peuvent manquer. Original endommagé conservé dans"
 }

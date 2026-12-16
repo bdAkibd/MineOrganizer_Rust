@@ -77,8 +77,9 @@ class AppState {
       await api.setMinecraftOverride(hash, versions);
       if (versions.length) this.userData.minecraft_version_overrides[hash] = versions;
       else delete this.userData.minecraft_version_overrides[hash];
-    } catch {
-      this.showToast(i18n.t('override_failed'), 'error');
+    } catch (e) {
+      if (e === 'invalid_override') this.showToast(i18n.t('override_failed'), 'error');
+      else this.storageFailure(e);
     }
   }
 
@@ -113,6 +114,9 @@ class AppState {
   catalogCached = $state(false);
   explicitModrinthVersion = $state<string | null>(null);
   lastSearchFilters = $state<string | null>(null);
+  catalogVersions = $derived([...this.catalog.versions].sort(
+    (a, b) => Date.parse(b.date) - Date.parse(a.date)
+  ));
   latestRelease = $derived(latestRelease(this.catalog.versions));
   modrinthVersion = $derived.by(() => searchVersion(
     this.explicitModrinthVersion, this.profileVersion(this.activeProfile), this.latestRelease
@@ -229,11 +233,27 @@ class AppState {
     }, 4500);
   }
 
+  storageError = $state('');
+  recoveryNotice = $state('');
+  storageReady = $state(false);
+
+  private storageFailure(error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!this.storageError) {
+      this.storageError = message.startsWith('data_') ? message : 'data_write|' + message;
+    }
+  }
+
   async init() {
     this.isLoading = true;
     try {
       // 1. Load User Data
-      const [data] = await Promise.all([api.loadUserData(), this.loadCatalog()]);
+      const [snapshot] = await Promise.all([api.loadUserData(), this.loadCatalog()]);
+      const { data, status, preserved_path } = snapshot;
+      if (status.startsWith('recovered_')) {
+        this.recoveryNotice = [status, preserved_path].filter(Boolean).join('|');
+      }
+      this.storageReady = true;
       this.userData = data;
 
       // Sync language with store setting if set
@@ -247,7 +267,7 @@ class AppState {
       // 3. Scan library mods
       await this.refreshLibraryMods();
     } catch (e: any) {
-      this.showToast(`Initialization failed: ${e?.message || e}`, 'error');
+      this.storageFailure(e);
     } finally {
       this.isLoading = false;
     }
@@ -284,8 +304,16 @@ class AppState {
     }
   }
 
-  async toggleModInActiveProfile(modSha256OrSha1: string) {
-    const prof = this.activeProfile;
+  private toggles = Promise.resolve();
+
+  toggleModInActiveProfile(hash: string) {
+    const profileId = this.activeProfile?.id;
+    this.toggles = this.toggles.then(() => this.toggleMod(profileId, hash));
+    return this.toggles;
+  }
+
+  private async toggleMod(profileId: string | undefined, modSha256OrSha1: string) {
+    const prof = this.userData.profiles.find(p => p.id === profileId);
     if (!prof) {
       this.showToast('Please create or select a profile first.', 'info');
       return;
@@ -308,7 +336,7 @@ class AppState {
       const saved = await api.saveProfileItem(updatedProfile);
       this.userData.profiles = this.userData.profiles.map((p) => (p.id === saved.id ? saved : p));
     } catch (e: any) {
-      this.showToast(`Failed to update profile: ${e?.message || e}`, 'error');
+      this.storageFailure(e);
     }
   }
 
@@ -319,7 +347,7 @@ class AppState {
     return prof.enabled_mod_hashes.includes(hash) || prof.active_mods.includes(hash);
   }
 
-  async saveProfileItem(profile: Profile): Promise<Profile> {
+  async saveProfileItem(profile: Profile): Promise<Profile | null> {
     try {
       const saved = await api.saveProfileItem(profile);
       const idx = this.userData.profiles.findIndex((p) => p.id === saved.id);
@@ -330,17 +358,17 @@ class AppState {
       }
       return saved;
     } catch (e: any) {
-      this.showToast(`Failed to save profile: ${e?.message || e}`, 'error');
-      throw e;
+      this.storageFailure(e);
+      return null;
     }
   }
 
   async setActiveProfile(profileId: string) {
-    this.userData.active_profile_id = profileId;
     try {
       await api.setActiveProfileItem(profileId);
+      this.userData.active_profile_id = profileId;
     } catch (e: any) {
-      console.warn('Failed to persist active profile setting:', e);
+      this.storageFailure(e);
     }
   }
 
@@ -405,7 +433,7 @@ class AppState {
       this.userData.active_profile_id = saved.id;
       this.showToast(`Profile "${saved.name}" created!`, 'success');
     } catch (e: any) {
-      this.showToast(`Failed to create profile: ${e?.message || e}`, 'error');
+      this.storageFailure(e);
     }
   }
 
@@ -418,7 +446,7 @@ class AppState {
       }
       this.showToast('Profile deleted', 'info');
     } catch (e: any) {
-      this.showToast(`Failed to delete profile: ${e?.message || e}`, 'error');
+      this.storageFailure(e);
     }
   }
 
@@ -428,12 +456,13 @@ class AppState {
       this.userData.mod_tags[sha256] = tags;
       this.showToast('Tags saved', 'success');
     } catch (e: any) {
-      this.showToast(`Failed to save tags: ${e?.message || e}`, 'error');
+      this.storageFailure(e);
     }
   }
 
   async saveSettings(newSettings: AppSettings) {
     try {
+      newSettings = $state.snapshot(newSettings);
       await api.saveAppSettings(newSettings);
       const changedDir = this.userData.settings.library_dir !== newSettings.library_dir;
       const changedLookup = this.userData.settings.modrinth_lookup !== newSettings.modrinth_lookup;
@@ -442,8 +471,10 @@ class AppState {
       else if (changedLookup) void this.resolvePublications();
       i18n.setLocale(newSettings.locale);
       this.showToast('Settings saved', 'success');
+      return true;
     } catch (e: any) {
-      this.showToast(`Failed to save settings: ${e?.message || e}`, 'error');
+      this.storageFailure(e);
+      return false;
     }
   }
 }

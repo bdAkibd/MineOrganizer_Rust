@@ -237,6 +237,39 @@ mod tests {
             ("1.20.2", "=1.20.1", false),
         ] {
             assert_eq!(version_matches(v, r), expected, "{v} vs {r}");
+            let rule = if r.starts_with(['[', '(']) {
+                VersionRule::Maven(r.into())
+            } else {
+                VersionRule::Fabric(r.into())
+            };
+            assert_eq!(matches(v, &rule), Some(expected), "{v} vs {rule:?}");
         }
+    }
+    #[test]
+    fn loader_specific_exact_and_compound_rules() {
+        use VersionRule::*;
+        for (game, other) in [
+            ("1.21.1", "1.21.10"),
+            ("1.21.10", "1.21.1"),
+            ("26.4", "26.4-rc-1"),
+            ("26.4", "26.4-snapshot-7"),
+        ] {
+            for rule in [
+                Fabric(other.into()),
+                Quilt(format!("={other}")),
+                Maven(format!("[{other}]")),
+            ] {
+                assert_eq!(matches(game, &rule), Some(false), "{game} vs {rule:?}");
+            }
+        }
+        assert_eq!(
+            matches(
+                "26.4",
+                &All(vec![Quilt(">=26.3".into()), Quilt("<27".into())])
+            ),
+            Some(true)
+        );
+        assert_eq!(matches("26.4", &Maven("[26.3,27)".into())), Some(true));
+        assert_eq!(matches("1.21.10", &Quilt("1.21.1".into())), Some(true));
     }
 }

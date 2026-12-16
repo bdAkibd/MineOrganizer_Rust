@@ -149,7 +149,15 @@ async fn refresh_from(
     if !force && current.fresh() {
         return Ok(None);
     }
-    let client = create_client()?;
+    fetch_catalog(path, &current, urls, create_client()?).await
+}
+
+async fn fetch_catalog(
+    path: &Path,
+    current: &Catalog,
+    urls: [&str; 2],
+    client: reqwest::Client,
+) -> Result<Option<Catalog>, String> {
     let mut failures = Vec::new();
     for (url, source) in urls.into_iter().zip(["Modrinth", "Mojang"]) {
         let result = async {
@@ -192,7 +200,7 @@ async fn refresh_from(
             updated_at: Some(Utc::now()),
             source: source.into(),
         };
-        if !next.valid(&current) {
+        if !next.valid(current) {
             failures.push(format!("{source}: incomplete Minecraft catalog"));
             continue;
         }
@@ -236,6 +244,53 @@ mod tests {
             socket.write_all(response.as_bytes()).await.unwrap();
         });
         url
+    }
+
+    #[tokio::test]
+    async fn offline_start_and_timeout_keep_the_last_valid_catalog() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("catalog.json");
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_millis(100))
+            .build()
+            .unwrap();
+        // Keep a loopback listener bound without sending an HTTP response.
+        let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", silent.local_addr().unwrap());
+        assert!(
+            fetch_catalog(&path, &BUNDLED, [&url, &url], client.clone())
+                .await
+                .is_err()
+        );
+        assert!(!path.exists());
+        assert_eq!(load(&path).await.source, "bundled");
+
+        let mut items = BUNDLED.versions.clone();
+        for (version, kind) in [("99.7", Kind::Release), ("99.8-snapshot-1", Kind::Snapshot)] {
+            items.push(Item {
+                version: version.into(),
+                kind,
+                date: Utc::now(),
+            });
+        }
+        let first = endpoint(200, serde_json::to_string(&items).unwrap()).await;
+        let catalog = refresh_from(&path, true, [&first, ""])
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(known_id("99.7"));
+        let previous = fs::read(&path).await.unwrap();
+        assert!(
+            fetch_catalog(&path, &catalog, [&url, &url], client)
+                .await
+                .is_err()
+        );
+        let empty = endpoint(200, "[]".into()).await;
+        let limited = endpoint(429, String::new()).await;
+        assert!(refresh_from(&path, true, [&limited, &empty]).await.is_err());
+        assert_eq!(fs::read(&path).await.unwrap(), previous);
+        assert!(load(&path).await.ids().contains("99.7"));
     }
 
     #[tokio::test]

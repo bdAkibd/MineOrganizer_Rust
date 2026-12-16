@@ -621,5 +621,13 @@
   "import_reused": "Wiederverwendet",
   "import_skipped": "Übersprungen",
   "import_errors": "Fehler",
-  "invalid_filename": "Ungültiger Dateipfad"
+  "invalid_filename": "Ungültiger Dateipfad",
+  "data_access": "Kein Zugriff auf die Daten. Prüfe die Ordnerrechte.",
+  "data_corrupt": "Die Datei ist beschädigt. Keine gültige Sicherung gefunden. Das Original bleibt unverändert.",
+  "data_missing": "Die Datendatei fehlt. Stelle eine Kopie wieder her und versuche es erneut.",
+  "data_version": "Öffne diese Datei mit einer kompatiblen Version von MineOrganizer.",
+  "data_write": "Speichern fehlgeschlagen. Prüfe Speicherplatz und Ordnerrechte und lade neu.",
+  "data_conflict": "Die Datei wurde extern geändert. Deine Änderung wurde nicht gespeichert. Lade die Daten neu.",
+  "recovered_missing": "Fehlende Datei aus der Sicherung wiederhergestellt. Neueste Änderungen können fehlen.",
+  "recovered_corrupt": "Sicherung wiederhergestellt. Neueste Änderungen können fehlen. Beschädigtes Original gespeichert unter"
 }

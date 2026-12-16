@@ -621,5 +621,13 @@
   "import_reused": "Reutilizados",
   "import_skipped": "Omitidos",
   "import_errors": "Errores",
-  "invalid_filename": "Ruta de archivo no válida"
+  "invalid_filename": "Ruta de archivo no válida",
+  "data_access": "No se puede acceder a los datos. Revisa los permisos de la carpeta.",
+  "data_corrupt": "Archivo dañado sin copia válida. El original sigue intacto.",
+  "data_missing": "Falta el archivo de datos. Restaura una copia y vuelve a intentarlo.",
+  "data_version": "Formato no compatible. Usa una versión compatible de MineOrganizer.",
+  "data_write": "No se pudo completar el guardado. Revisa el espacio y los permisos de la carpeta y vuelve a cargar.",
+  "data_conflict": "El archivo cambió externamente. Tu cambio no se guardó. Vuelve a cargar los datos.",
+  "recovered_missing": "Se restauró el archivo ausente desde una copia. Pueden faltar cambios recientes.",
+  "recovered_corrupt": "Copia restaurada. Pueden faltar cambios recientes. Original dañado guardado en"
 }
