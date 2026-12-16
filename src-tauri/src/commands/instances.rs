@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use tauri::command;
 
 use crate::core::scanners::launchers::{
-    default_game_directory_candidates, discover_game_environments,
-    find_default_prism_data_dir, scan_game_directory, scan_prism_instances,
+    default_game_directory_candidates, discover_game_environments, find_default_prism_data_dir,
+    scan_game_directory, scan_prism_instances,
 };
 use crate::models::instance::Instance;
 
@@ -77,7 +77,9 @@ pub async fn scan_single_directory(
 ) -> Result<Instance, String> {
     tokio::task::spawn_blocking(move || {
         let p = PathBuf::from(&path);
-        let launcher = launcher_override.as_deref().unwrap_or("Minecraft (user folder)");
+        let launcher = launcher_override
+            .as_deref()
+            .unwrap_or("Minecraft (user folder)");
         scan_game_directory(&p, launcher)
     })
     .await

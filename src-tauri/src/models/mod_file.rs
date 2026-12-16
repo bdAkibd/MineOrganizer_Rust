@@ -25,7 +25,8 @@ impl From<&str> for DependencyTarget {
     fn from(id: &str) -> Self {
         match id.to_ascii_lowercase().as_str() {
             "java" => Self::Java,
-            "fabricloader" | "fabric-loader" | "quilt_loader" | "quilt-loader" | "forge" | "neoforge" | "fml" | "javafml" | "lowcodefml" => Self::Loader,
+            "fabricloader" | "fabric-loader" | "quilt_loader" | "quilt-loader" | "forge"
+            | "neoforge" | "fml" | "javafml" | "lowcodefml" => Self::Loader,
             _ => Self::Mod,
         }
     }

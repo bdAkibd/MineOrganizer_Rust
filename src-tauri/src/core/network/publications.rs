@@ -86,10 +86,16 @@ fn path() -> PathBuf {
 }
 /// Offline metadata for blocking deployment checks. No network or cache updates.
 pub(crate) fn cached_publications() -> HashMap<String, Publication> {
-    std::fs::read(path()).ok().and_then(|b| serde_json::from_slice::<Index>(&b).ok())
-        .unwrap_or_default().into_iter().filter_map(|(h,e)| match e {
-            Entry::Found(p)=>Some((h,*p)), Entry::Missing(_)=>None,
-        }).collect()
+    std::fs::read(path())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Index>(&b).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(h, e)| match e {
+            Entry::Found(p) => Some((h, *p)),
+            Entry::Missing(_) => None,
+        })
+        .collect()
 }
 
 async fn read(file: &Path) -> Index {

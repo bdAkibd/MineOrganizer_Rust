@@ -134,29 +134,6 @@ pub fn preview_profile(
     mc_version: Option<&str>,
     loader: Option<&str>,
 ) -> VirtualizationPlan {
-    preview_profile_with_options(
-        instance_path,
-        profile_name,
-        desired_mod_hashes,
-        library_dir,
-        mc_version,
-        loader,
-        false,
-        None,
-    )
-}
-
-/// Preview profile actions with explicit incremental (`add_only_new`) and cache options.
-pub fn preview_profile_with_options(
-    instance_path: &Path,
-    profile_name: &str,
-    desired_mod_hashes: &[String],
-    library_dir: &Path,
-    mc_version: Option<&str>,
-    loader: Option<&str>,
-    add_only_new: bool,
-    cache_path: Option<&Path>,
-) -> VirtualizationPlan {
     preview_target(
         instance_path,
         profile_name,
@@ -165,8 +142,6 @@ pub fn preview_profile_with_options(
         DeployOptions {
             game: mc_version,
             loader,
-            add_only_new,
-            cache: cache_path,
             ..Default::default()
         },
     )
@@ -381,31 +356,6 @@ pub fn apply_profile(
     mc_version: Option<&str>,
     loader: Option<&str>,
 ) -> Result<VirtualizationResult, String> {
-    apply_profile_with_options(
-        instance_path,
-        profile_name,
-        desired_mod_hashes,
-        library_dir,
-        backup_dir,
-        mc_version,
-        loader,
-        false,
-        None,
-    )
-}
-
-/// Apply a virtualization plan transactionally with incremental (`add_only_new`) and cache options.
-pub fn apply_profile_with_options(
-    instance_path: &Path,
-    profile_name: &str,
-    desired_mod_hashes: &[String],
-    library_dir: &Path,
-    backup_dir: Option<&Path>,
-    mc_version: Option<&str>,
-    loader: Option<&str>,
-    add_only_new: bool,
-    cache_path: Option<&Path>,
-) -> Result<VirtualizationResult, String> {
     apply_target(
         instance_path,
         profile_name,
@@ -415,8 +365,6 @@ pub fn apply_profile_with_options(
         DeployOptions {
             game: mc_version,
             loader,
-            add_only_new,
-            cache: cache_path,
             ..Default::default()
         },
     )

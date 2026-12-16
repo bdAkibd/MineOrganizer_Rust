@@ -280,11 +280,13 @@ export async function exportModpack(
     profileId,
     libraryDir,
     outputPath,
-    includeConfigs,
-    includeResourcepacks,
-    includeShaderpacks,
-    includeSaves,
-    selectedSaves: selectedSaves || null,
+    options: {
+      include_configs: includeConfigs,
+      include_resourcepacks: includeResourcepacks,
+      include_shaderpacks: includeShaderpacks,
+      include_saves: includeSaves,
+      selected_saves: selectedSaves ?? null,
+    },
   });
 }
 

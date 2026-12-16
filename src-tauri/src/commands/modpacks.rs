@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use tauri::command;
 
 use crate::core::modpacks::modpack_service::{
-    export_profile_to_modpack, import_modpack, inspect_modpack, ModpackExportOptions,
-    ModpackExportReport, ModpackImportResult, ModpackInspectResult,
+    ModpackExportOptions, ModpackExportReport, ModpackImportResult, ModpackInspectResult,
+    export_profile_to_modpack, import_modpack, inspect_modpack,
 };
 use crate::core::scanners::mod_cache::{default_mod_cache_path, scan_mods_dir_cached};
 use crate::core::storage::user_data_service::load_user_data;
@@ -21,11 +21,7 @@ pub async fn export_modpack_cmd(
     profile_id: String,
     library_dir: String,
     output_path: String,
-    include_configs: bool,
-    include_resourcepacks: bool,
-    include_shaderpacks: bool,
-    include_saves: bool,
-    selected_saves: Option<Vec<String>>,
+    options: ModpackExportOptions,
 ) -> Result<ModpackExportReport, String> {
     tokio::task::spawn_blocking(move || {
         let store = load_user_data(None)?;
@@ -38,15 +34,12 @@ pub async fn export_modpack_cmd(
         let cache_path = default_mod_cache_path();
         let library_mods = scan_mods_dir_cached(&PathBuf::from(&library_dir), Some(&cache_path));
 
-        let options = ModpackExportOptions {
-            include_configs,
-            include_resourcepacks,
-            include_shaderpacks,
-            include_saves,
-            selected_saves,
-        };
-
-        export_profile_to_modpack(profile, &library_mods, &PathBuf::from(&output_path), &options)
+        export_profile_to_modpack(
+            profile,
+            &library_mods,
+            &PathBuf::from(&output_path),
+            &options,
+        )
     })
     .await
     .map_err(|e| format!("Export modpack task failed: {}", e))?
@@ -64,95 +57,95 @@ pub async fn list_instance_assets_cmd(instance_path: String) -> Result<InstanceA
 
         let mut resourcepacks = Vec::new();
         let rp_dir = mc_dir.join("resourcepacks");
-        if rp_dir.is_dir() {
-            if let Ok(entries) = std::fs::read_dir(&rp_dir) {
-                for entry in entries.filter_map(|e| e.ok()) {
-                    let p = entry.path();
-                    let fname = entry.file_name().to_string_lossy().to_string();
-                    if fname.starts_with('.') {
-                        continue;
-                    }
-                    let size = if p.is_file() {
-                        p.metadata().map(|m| m.len()).unwrap_or(0)
-                    } else if p.is_dir() {
-                        walkdir::WalkDir::new(&p)
-                            .into_iter()
-                            .filter_map(|e| e.ok())
-                            .filter_map(|e| e.metadata().ok())
-                            .filter(|m| m.is_file())
-                            .map(|m| m.len())
-                            .sum()
-                    } else {
-                        0
-                    };
-                    resourcepacks.push(AssetItem {
-                        name: fname.trim_end_matches(".zip").to_string(),
-                        filename: fname,
-                        path: p.to_string_lossy().to_string(),
-                        size,
-                    });
+        if rp_dir.is_dir()
+            && let Ok(entries) = std::fs::read_dir(&rp_dir)
+        {
+            for entry in entries.filter_map(|e| e.ok()) {
+                let p = entry.path();
+                let fname = entry.file_name().to_string_lossy().to_string();
+                if fname.starts_with('.') {
+                    continue;
                 }
+                let size = if p.is_file() {
+                    p.metadata().map(|m| m.len()).unwrap_or(0)
+                } else if p.is_dir() {
+                    walkdir::WalkDir::new(&p)
+                        .into_iter()
+                        .filter_map(|e| e.ok())
+                        .filter_map(|e| e.metadata().ok())
+                        .filter(|m| m.is_file())
+                        .map(|m| m.len())
+                        .sum()
+                } else {
+                    0
+                };
+                resourcepacks.push(AssetItem {
+                    name: fname.trim_end_matches(".zip").to_string(),
+                    filename: fname,
+                    path: p.to_string_lossy().to_string(),
+                    size,
+                });
             }
         }
 
         let mut shaderpacks = Vec::new();
         let sp_dir = mc_dir.join("shaderpacks");
-        if sp_dir.is_dir() {
-            if let Ok(entries) = std::fs::read_dir(&sp_dir) {
-                for entry in entries.filter_map(|e| e.ok()) {
-                    let p = entry.path();
-                    let fname = entry.file_name().to_string_lossy().to_string();
-                    if fname.starts_with('.') {
-                        continue;
-                    }
-                    let size = if p.is_file() {
-                        p.metadata().map(|m| m.len()).unwrap_or(0)
-                    } else if p.is_dir() {
-                        walkdir::WalkDir::new(&p)
-                            .into_iter()
-                            .filter_map(|e| e.ok())
-                            .filter_map(|e| e.metadata().ok())
-                            .filter(|m| m.is_file())
-                            .map(|m| m.len())
-                            .sum()
-                    } else {
-                        0
-                    };
-                    shaderpacks.push(AssetItem {
-                        name: fname.trim_end_matches(".zip").to_string(),
-                        filename: fname,
-                        path: p.to_string_lossy().to_string(),
-                        size,
-                    });
+        if sp_dir.is_dir()
+            && let Ok(entries) = std::fs::read_dir(&sp_dir)
+        {
+            for entry in entries.filter_map(|e| e.ok()) {
+                let p = entry.path();
+                let fname = entry.file_name().to_string_lossy().to_string();
+                if fname.starts_with('.') {
+                    continue;
                 }
+                let size = if p.is_file() {
+                    p.metadata().map(|m| m.len()).unwrap_or(0)
+                } else if p.is_dir() {
+                    walkdir::WalkDir::new(&p)
+                        .into_iter()
+                        .filter_map(|e| e.ok())
+                        .filter_map(|e| e.metadata().ok())
+                        .filter(|m| m.is_file())
+                        .map(|m| m.len())
+                        .sum()
+                } else {
+                    0
+                };
+                shaderpacks.push(AssetItem {
+                    name: fname.trim_end_matches(".zip").to_string(),
+                    filename: fname,
+                    path: p.to_string_lossy().to_string(),
+                    size,
+                });
             }
         }
 
         let mut saves = Vec::new();
         let saves_dir = mc_dir.join("saves");
-        if saves_dir.is_dir() {
-            if let Ok(entries) = std::fs::read_dir(&saves_dir) {
-                for entry in entries.filter_map(|e| e.ok()) {
-                    let p = entry.path();
-                    if p.is_dir() {
-                        let folder_name = entry.file_name().to_string_lossy().to_string();
-                        if folder_name.starts_with('.') {
-                            continue;
-                        }
-                        let size = walkdir::WalkDir::new(&p)
-                            .into_iter()
-                            .filter_map(|e| e.ok())
-                            .filter_map(|e| e.metadata().ok())
-                            .filter(|m| m.is_file())
-                            .map(|m| m.len())
-                            .sum();
-                        saves.push(SaveItem {
-                            level_name: folder_name.clone(),
-                            folder_name,
-                            path: p.to_string_lossy().to_string(),
-                            size,
-                        });
+        if saves_dir.is_dir()
+            && let Ok(entries) = std::fs::read_dir(&saves_dir)
+        {
+            for entry in entries.filter_map(|e| e.ok()) {
+                let p = entry.path();
+                if p.is_dir() {
+                    let folder_name = entry.file_name().to_string_lossy().to_string();
+                    if folder_name.starts_with('.') {
+                        continue;
                     }
+                    let size = walkdir::WalkDir::new(&p)
+                        .into_iter()
+                        .filter_map(|e| e.ok())
+                        .filter_map(|e| e.metadata().ok())
+                        .filter(|m| m.is_file())
+                        .map(|m| m.len())
+                        .sum();
+                    saves.push(SaveItem {
+                        level_name: folder_name.clone(),
+                        folder_name,
+                        path: p.to_string_lossy().to_string(),
+                        size,
+                    });
                 }
             }
         }

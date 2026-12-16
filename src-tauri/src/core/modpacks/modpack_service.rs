@@ -1,9 +1,9 @@
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use chrono::Utc;
-use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
@@ -114,31 +114,61 @@ pub fn inspect_modpack(archive_path: &Path) -> Result<ModpackInspectResult, Stri
     if names.contains("modpack.json") {
         if let Ok(mut f) = arc.by_name("modpack.json") {
             let mut content = String::new();
-            if f.read_to_string(&mut content).is_ok() {
-                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
-                    result.format = "morgpack".to_string();
-                    if let Some(n) = val.get("name").and_then(|v| v.as_str()) {
-                        result.name = n.to_string();
-                    }
-                    result.minecraft_version = val.get("minecraft_version").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    result.loader = val.get("loader").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    result.loader_version = val.get("loader_version").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    result.has_configs = val.get("has_configs").and_then(|v| v.as_bool()).unwrap_or(false);
-                    result.has_resourcepacks = val.get("has_resourcepacks").and_then(|v| v.as_bool()).unwrap_or(false);
-                    result.has_shaderpacks = val.get("has_shaderpacks").and_then(|v| v.as_bool()).unwrap_or(false);
-                    result.has_saves = val.get("has_saves").and_then(|v| v.as_bool()).unwrap_or(false);
+            if f.read_to_string(&mut content).is_ok()
+                && let Ok(val) = serde_json::from_str::<serde_json::Value>(&content)
+            {
+                result.format = "morgpack".to_string();
+                if let Some(n) = val.get("name").and_then(|v| v.as_str()) {
+                    result.name = n.to_string();
+                }
+                result.minecraft_version = val
+                    .get("minecraft_version")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                result.loader = val
+                    .get("loader")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                result.loader_version = val
+                    .get("loader_version")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                result.has_configs = val
+                    .get("has_configs")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                result.has_resourcepacks = val
+                    .get("has_resourcepacks")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                result.has_shaderpacks = val
+                    .get("has_shaderpacks")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                result.has_saves = val
+                    .get("has_saves")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
 
-                    if let Some(arr) = val.get("saves").and_then(|s| s.as_array()) {
-                        result.save_names = arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect();
-                        result.saves_count = result.save_names.len();
-                    }
+                if let Some(arr) = val.get("saves").and_then(|s| s.as_array()) {
+                    result.save_names = arr
+                        .iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect();
+                    result.saves_count = result.save_names.len();
+                }
 
-                    if let Some(arr) = val.get("mods").and_then(|m| m.as_array()) {
-                        result.mod_filenames = arr
-                            .iter()
-                            .filter_map(|m| m.get("filename").and_then(|f| f.as_str().map(|s| s.to_string())))
-                            .collect();
-                    }
+                if let Some(arr) = val.get("mods").and_then(|m| m.as_array()) {
+                    result.mod_filenames = arr
+                        .iter()
+                        .filter_map(|m| {
+                            m.get("filename")
+                                .and_then(|f| f.as_str().map(|s| s.to_string()))
+                        })
+                        .collect();
                 }
             }
         }
@@ -147,48 +177,63 @@ pub fn inspect_modpack(archive_path: &Path) -> Result<ModpackInspectResult, Stri
     else if names.contains("modrinth.index.json") {
         if let Ok(mut f) = arc.by_name("modrinth.index.json") {
             let mut content = String::new();
-            if f.read_to_string(&mut content).is_ok() {
-                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
-                    result.format = "modrinth".to_string();
-                    if let Some(n) = val.get("name").and_then(|v| v.as_str()) {
-                        result.name = n.to_string();
-                    }
-                    if let Some(deps) = val.get("dependencies").and_then(|d| d.as_object()) {
-                        result.minecraft_version = deps.get("minecraft").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                        for ldr in &["fabric-loader", "neoforge", "forge", "quilt-loader"] {
-                            if let Some(ver) = deps.get(*ldr).and_then(|v| v.as_str()) {
-                                result.loader = ldr.replace("-loader", "");
-                                result.loader_version = ver.to_string();
-                                break;
-                            }
+            if f.read_to_string(&mut content).is_ok()
+                && let Ok(val) = serde_json::from_str::<serde_json::Value>(&content)
+            {
+                result.format = "modrinth".to_string();
+                if let Some(n) = val.get("name").and_then(|v| v.as_str()) {
+                    result.name = n.to_string();
+                }
+                if let Some(deps) = val.get("dependencies").and_then(|d| d.as_object()) {
+                    result.minecraft_version = deps
+                        .get("minecraft")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    for ldr in &["fabric-loader", "neoforge", "forge", "quilt-loader"] {
+                        if let Some(ver) = deps.get(*ldr).and_then(|v| v.as_str()) {
+                            result.loader = ldr.replace("-loader", "");
+                            result.loader_version = ver.to_string();
+                            break;
                         }
                     }
-                    if let Some(files) = val.get("files").and_then(|f| f.as_array()) {
-                        result.mod_filenames = files
-                            .iter()
-                            .filter_map(|f| f.get("path").and_then(|p| p.as_str()))
-                            .map(|p| Path::new(p).file_name().unwrap_or_default().to_string_lossy().to_string())
-                            .collect();
-                    }
+                }
+                if let Some(files) = val.get("files").and_then(|f| f.as_array()) {
+                    result.mod_filenames = files
+                        .iter()
+                        .filter_map(|f| f.get("path").and_then(|p| p.as_str()))
+                        .map(|p| {
+                            Path::new(p)
+                                .file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .to_string()
+                        })
+                        .collect();
                 }
             }
         }
     }
     // 3. CurseForge manifest.json
-    else if names.contains("manifest.json") {
-        if let Ok(mut f) = arc.by_name("manifest.json") {
-            let mut content = String::new();
-            if f.read_to_string(&mut content).is_ok() {
-                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
-                    result.format = "curseforge".to_string();
-                    if let Some(n) = val.get("name").and_then(|v| v.as_str()) {
-                        result.name = n.to_string();
-                    }
-                    if let Some(mc) = val.get("minecraft") {
-                        result.minecraft_version = mc.get("version").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                        (result.loader, result.loader_version) = crate::core::scanners::launchers::primary_loader(mc);
-                    }
-                }
+    else if names.contains("manifest.json")
+        && let Ok(mut f) = arc.by_name("manifest.json")
+    {
+        let mut content = String::new();
+        if f.read_to_string(&mut content).is_ok()
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&content)
+        {
+            result.format = "curseforge".to_string();
+            if let Some(n) = val.get("name").and_then(|v| v.as_str()) {
+                result.name = n.to_string();
+            }
+            if let Some(mc) = val.get("minecraft") {
+                result.minecraft_version = mc
+                    .get("version")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                (result.loader, result.loader_version) =
+                    crate::core::scanners::launchers::primary_loader(mc);
             }
         }
     }
@@ -209,16 +254,31 @@ pub fn inspect_modpack(archive_path: &Path) -> Result<ModpackInspectResult, Stri
         if result.mod_filenames.is_empty() {
             result.mod_filenames = jar_entries
                 .iter()
-                .map(|p| Path::new(p).file_name().unwrap_or_default().to_string_lossy().to_string())
+                .map(|p| {
+                    Path::new(p)
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string()
+                })
                 .collect();
         }
     } else if !result.mod_filenames.is_empty() {
         result.mod_count = result.mod_filenames.len();
     }
 
-    let rp_count = names.iter().filter(|n| n.starts_with("resourcepacks/") && n.ends_with(".zip")).count();
-    let sp_count = names.iter().filter(|n| n.starts_with("shaderpacks/") && n.ends_with(".zip")).count();
-    let save_level_dats: Vec<_> = names.iter().filter(|n| n.starts_with("saves/") && n.ends_with("level.dat")).collect();
+    let rp_count = names
+        .iter()
+        .filter(|n| n.starts_with("resourcepacks/") && n.ends_with(".zip"))
+        .count();
+    let sp_count = names
+        .iter()
+        .filter(|n| n.starts_with("shaderpacks/") && n.ends_with(".zip"))
+        .count();
+    let save_level_dats: Vec<_> = names
+        .iter()
+        .filter(|n| n.starts_with("saves/") && n.ends_with("level.dat"))
+        .collect();
 
     if rp_count > 0 {
         result.resourcepacks_count = rp_count;
@@ -234,12 +294,20 @@ pub fn inspect_modpack(archive_path: &Path) -> Result<ModpackInspectResult, Stri
         if result.save_names.is_empty() {
             result.save_names = save_level_dats
                 .iter()
-                .filter_map(|p| Path::new(p).parent()?.file_name().map(|n| n.to_string_lossy().to_string()))
+                .filter_map(|p| {
+                    Path::new(p)
+                        .parent()?
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                })
                 .collect();
         }
     }
 
-    if names.iter().any(|n| n.starts_with("config/") || n.starts_with("overrides/config/")) {
+    if names
+        .iter()
+        .any(|n| n.starts_with("config/") || n.starts_with("overrides/config/"))
+    {
         result.has_configs = true;
     }
 
@@ -250,16 +318,23 @@ pub fn inspect_modpack(archive_path: &Path) -> Result<ModpackInspectResult, Stri
 pub fn is_safe_relative_path(base_dir: &Path, rel_path: &str) -> bool {
     let mut path = base_dir.to_owned();
     for part in rel_path.split(['/', '\\']) {
-        if matches!(part, "" | "." | "..") || part.contains([':', '\0']) || part.ends_with(['.', ' ']) {
+        if matches!(part, "" | "." | "..")
+            || part.contains([':', '\0'])
+            || part.ends_with(['.', ' '])
+        {
             return false;
         }
         path.push(part);
         // Reject links in every existing component, including ancestors of new files.
         match fs::symlink_metadata(&path) {
             Ok(meta) => {
-                if meta.is_symlink() { return false; }
+                if meta.is_symlink() {
+                    return false;
+                }
                 #[cfg(windows)]
-                if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 { return false; }
+                if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 {
+                    return false;
+                }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => return false,
@@ -279,19 +354,21 @@ pub fn export_profile_to_modpack(
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
 
-    let file = File::create(output_archive).map_err(|e| format!("Failed to create output file: {}", e))?;
+    let file =
+        File::create(output_archive).map_err(|e| format!("Failed to create output file: {}", e))?;
     let mut zip = ZipWriter::new(file);
-    let zip_options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let zip_options =
+        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
     // 1. Gather Mods
     let desired_hashes: HashSet<_> = profile.enabled_mod_hashes.iter().collect();
     let mods_to_export: Vec<_> = library_mods
         .iter()
         .filter(|m| {
-            if let Some(ref h) = m.sha256 {
-                if desired_hashes.contains(h) {
-                    return true;
-                }
+            if let Some(ref h) = m.sha256
+                && desired_hashes.contains(h)
+            {
+                return true;
             }
             desired_hashes.contains(&m.sha1)
         })
@@ -320,22 +397,27 @@ pub fn export_profile_to_modpack(
         "has_saves": options.include_saves
     });
 
-    zip.start_file("modpack.json", zip_options).map_err(|e| e.to_string())?;
-    zip.write_all(serde_json::to_string_pretty(&manifest_val).unwrap().as_bytes())
+    zip.start_file("modpack.json", zip_options)
         .map_err(|e| e.to_string())?;
+    zip.write_all(
+        serde_json::to_string_pretty(&manifest_val)
+            .unwrap()
+            .as_bytes(),
+    )
+    .map_err(|e| e.to_string())?;
 
     // 3. Write Mods
     let mut mods_written = 0;
     for m in &mods_to_export {
-        if m.path.is_file() {
-            if let Ok(mut src) = File::open(&m.path) {
-                let arc_name = format!("mods/{}", m.file_name);
-                if zip.start_file(arc_name, zip_options).is_ok() {
-                    let mut buf = Vec::new();
-                    if src.read_to_end(&mut buf).is_ok() {
-                        let _ = zip.write_all(&buf);
-                        mods_written += 1;
-                    }
+        if m.path.is_file()
+            && let Ok(mut src) = File::open(&m.path)
+        {
+            let arc_name = format!("mods/{}", m.file_name);
+            if zip.start_file(arc_name, zip_options).is_ok() {
+                let mut buf = Vec::new();
+                if src.read_to_end(&mut buf).is_ok() {
+                    let _ = zip.write_all(&buf);
+                    mods_written += 1;
                 }
             }
         }
@@ -352,24 +434,27 @@ pub fn export_profile_to_modpack(
     });
 
     let mut configs_written = 0;
-    if options.include_configs {
-        if let Some(ref mcd) = mc_dir {
-            let config_dir = mcd.join("config");
-            if config_dir.is_dir() {
-                for entry in walkdir::WalkDir::new(&config_dir).into_iter().filter_map(|e| e.ok()) {
-                    if entry.file_type().is_file() {
-                        if let Ok(rel) = entry.path().strip_prefix(&config_dir) {
-                            let rel_str = rel.to_string_lossy().replace('\\', "/");
-                            let arc_name = format!("config/{}", rel_str);
-                            if zip.start_file(arc_name, zip_options).is_ok() {
-                                if let Ok(mut src) = File::open(entry.path()) {
-                                    let mut buf = Vec::new();
-                                    if src.read_to_end(&mut buf).is_ok() {
-                                        let _ = zip.write_all(&buf);
-                                        configs_written += 1;
-                                    }
-                                }
-                            }
+    if options.include_configs
+        && let Some(ref mcd) = mc_dir
+    {
+        let config_dir = mcd.join("config");
+        if config_dir.is_dir() {
+            for entry in walkdir::WalkDir::new(&config_dir)
+                .into_iter()
+                .filter_map(|e| e.ok())
+            {
+                if entry.file_type().is_file()
+                    && let Ok(rel) = entry.path().strip_prefix(&config_dir)
+                {
+                    let rel_str = rel.to_string_lossy().replace('\\', "/");
+                    let arc_name = format!("config/{}", rel_str);
+                    if zip.start_file(arc_name, zip_options).is_ok()
+                        && let Ok(mut src) = File::open(entry.path())
+                    {
+                        let mut buf = Vec::new();
+                        if src.read_to_end(&mut buf).is_ok() {
+                            let _ = zip.write_all(&buf);
+                            configs_written += 1;
                         }
                     }
                 }
@@ -379,25 +464,28 @@ pub fn export_profile_to_modpack(
 
     // 5. Resourcepacks
     let mut resourcepacks_written = 0;
-    if options.include_resourcepacks {
-        if let Some(ref mcd) = mc_dir {
-            let rp_dir = mcd.join("resourcepacks");
-            if rp_dir.is_dir() {
-                for entry in walkdir::WalkDir::new(&rp_dir).into_iter().filter_map(|e| e.ok()) {
-                    if entry.file_type().is_file() {
-                        if let Ok(rel) = entry.path().strip_prefix(&rp_dir) {
-                            let rel_str = rel.to_string_lossy().replace('\\', "/");
-                            let arc_name = format!("resourcepacks/{}", rel_str);
-                            if zip.start_file(arc_name, zip_options).is_ok() {
-                                if let Ok(mut src) = File::open(entry.path()) {
-                                    let mut buf = Vec::new();
-                                    if src.read_to_end(&mut buf).is_ok() {
-                                        let _ = zip.write_all(&buf);
-                                        if rel.components().count() == 1 {
-                                            resourcepacks_written += 1;
-                                        }
-                                    }
-                                }
+    if options.include_resourcepacks
+        && let Some(ref mcd) = mc_dir
+    {
+        let rp_dir = mcd.join("resourcepacks");
+        if rp_dir.is_dir() {
+            for entry in walkdir::WalkDir::new(&rp_dir)
+                .into_iter()
+                .filter_map(|e| e.ok())
+            {
+                if entry.file_type().is_file()
+                    && let Ok(rel) = entry.path().strip_prefix(&rp_dir)
+                {
+                    let rel_str = rel.to_string_lossy().replace('\\', "/");
+                    let arc_name = format!("resourcepacks/{}", rel_str);
+                    if zip.start_file(arc_name, zip_options).is_ok()
+                        && let Ok(mut src) = File::open(entry.path())
+                    {
+                        let mut buf = Vec::new();
+                        if src.read_to_end(&mut buf).is_ok() {
+                            let _ = zip.write_all(&buf);
+                            if rel.components().count() == 1 {
+                                resourcepacks_written += 1;
                             }
                         }
                     }
@@ -408,25 +496,28 @@ pub fn export_profile_to_modpack(
 
     // 6. Shaderpacks
     let mut shaderpacks_written = 0;
-    if options.include_shaderpacks {
-        if let Some(ref mcd) = mc_dir {
-            let sp_dir = mcd.join("shaderpacks");
-            if sp_dir.is_dir() {
-                for entry in walkdir::WalkDir::new(&sp_dir).into_iter().filter_map(|e| e.ok()) {
-                    if entry.file_type().is_file() {
-                        if let Ok(rel) = entry.path().strip_prefix(&sp_dir) {
-                            let rel_str = rel.to_string_lossy().replace('\\', "/");
-                            let arc_name = format!("shaderpacks/{}", rel_str);
-                            if zip.start_file(arc_name, zip_options).is_ok() {
-                                if let Ok(mut src) = File::open(entry.path()) {
-                                    let mut buf = Vec::new();
-                                    if src.read_to_end(&mut buf).is_ok() {
-                                        let _ = zip.write_all(&buf);
-                                        if rel.components().count() == 1 {
-                                            shaderpacks_written += 1;
-                                        }
-                                    }
-                                }
+    if options.include_shaderpacks
+        && let Some(ref mcd) = mc_dir
+    {
+        let sp_dir = mcd.join("shaderpacks");
+        if sp_dir.is_dir() {
+            for entry in walkdir::WalkDir::new(&sp_dir)
+                .into_iter()
+                .filter_map(|e| e.ok())
+            {
+                if entry.file_type().is_file()
+                    && let Ok(rel) = entry.path().strip_prefix(&sp_dir)
+                {
+                    let rel_str = rel.to_string_lossy().replace('\\', "/");
+                    let arc_name = format!("shaderpacks/{}", rel_str);
+                    if zip.start_file(arc_name, zip_options).is_ok()
+                        && let Ok(mut src) = File::open(entry.path())
+                    {
+                        let mut buf = Vec::new();
+                        if src.read_to_end(&mut buf).is_ok() {
+                            let _ = zip.write_all(&buf);
+                            if rel.components().count() == 1 {
+                                shaderpacks_written += 1;
                             }
                         }
                     }
@@ -437,49 +528,54 @@ pub fn export_profile_to_modpack(
 
     // 7. Saves / Worlds
     let mut saves_written = 0;
-    if options.include_saves {
-        if let Some(ref mcd) = mc_dir {
-            let saves_dir = mcd.join("saves");
-            if saves_dir.is_dir() {
-                if let Ok(entries) = fs::read_dir(&saves_dir) {
-                    for entry in entries.filter_map(|e| e.ok()) {
-                        let path = entry.path();
-                        if path.is_dir() {
-                            let folder_name = entry.file_name().to_string_lossy().to_string();
-                            if let Some(ref sel) = options.selected_saves {
-                                if !sel.is_empty() && !sel.contains(&folder_name) {
-                                    continue;
+    if options.include_saves
+        && let Some(ref mcd) = mc_dir
+    {
+        let saves_dir = mcd.join("saves");
+        if saves_dir.is_dir()
+            && let Ok(entries) = fs::read_dir(&saves_dir)
+        {
+            for entry in entries.filter_map(|e| e.ok()) {
+                let path = entry.path();
+                if path.is_dir() {
+                    let folder_name = entry.file_name().to_string_lossy().to_string();
+                    if let Some(ref sel) = options.selected_saves
+                        && !sel.is_empty()
+                        && !sel.contains(&folder_name)
+                    {
+                        continue;
+                    }
+                    let mut world_files_count = 0;
+                    for world_entry in walkdir::WalkDir::new(&path)
+                        .into_iter()
+                        .filter_map(|e| e.ok())
+                    {
+                        if world_entry.file_type().is_file()
+                            && let Ok(rel) = world_entry.path().strip_prefix(&path)
+                        {
+                            let rel_str = rel.to_string_lossy().replace('\\', "/");
+                            let arc_name = format!("saves/{}/{}", folder_name, rel_str);
+                            if zip.start_file(arc_name, zip_options).is_ok()
+                                && let Ok(mut src) = File::open(world_entry.path())
+                            {
+                                let mut buf = Vec::new();
+                                if src.read_to_end(&mut buf).is_ok() {
+                                    let _ = zip.write_all(&buf);
+                                    world_files_count += 1;
                                 }
-                            }
-                            let mut world_files_count = 0;
-                            for world_entry in walkdir::WalkDir::new(&path).into_iter().filter_map(|e| e.ok()) {
-                                if world_entry.file_type().is_file() {
-                                    if let Ok(rel) = world_entry.path().strip_prefix(&path) {
-                                        let rel_str = rel.to_string_lossy().replace('\\', "/");
-                                        let arc_name = format!("saves/{}/{}", folder_name, rel_str);
-                                        if zip.start_file(arc_name, zip_options).is_ok() {
-                                            if let Ok(mut src) = File::open(world_entry.path()) {
-                                                let mut buf = Vec::new();
-                                                if src.read_to_end(&mut buf).is_ok() {
-                                                    let _ = zip.write_all(&buf);
-                                                    world_files_count += 1;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if world_files_count > 0 {
-                                saves_written += 1;
                             }
                         }
+                    }
+                    if world_files_count > 0 {
+                        saves_written += 1;
                     }
                 }
             }
         }
     }
 
-    zip.finish().map_err(|e| format!("Failed to finalize zip: {}", e))?;
+    zip.finish()
+        .map_err(|e| format!("Failed to finalize zip: {}", e))?;
 
     let archive_size = fs::metadata(output_archive).map(|m| m.len()).unwrap_or(0);
 

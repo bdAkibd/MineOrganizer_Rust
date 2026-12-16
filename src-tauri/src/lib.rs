@@ -9,11 +9,11 @@ use commands::instances::{
     discover_instance_environments, get_default_candidate_paths, get_default_prism_path,
     scan_all_instances, scan_single_directory,
 };
-use commands::manual::get_user_manual_cmd;
 use commands::library::{
-    delete_mod_file_cmd, import_files_to_library_cmd,
-    parse_single_mod, save_binary_to_library_cmd, scan_library_mods,
+    delete_mod_file_cmd, import_files_to_library_cmd, parse_single_mod, save_binary_to_library_cmd,
+    scan_library_mods,
 };
+use commands::manual::get_user_manual_cmd;
 use commands::modpacks::{
     export_modpack_cmd, import_modpack_cmd, inspect_modpack_cmd, list_instance_assets_cmd,
 };

@@ -1,9 +1,9 @@
+use regex::Regex;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use regex::Regex;
-use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CrashAnalysis {
@@ -72,14 +72,18 @@ pub fn list_available_log_files(instance_path: &Path) -> Vec<(String, PathBuf)> 
 
     // 1. Crash reports
     let crash_dir = game_root.join("crash-reports");
-    if crash_dir.is_dir() {
-        if let Ok(read_dir) = fs::read_dir(&crash_dir) {
-            for entry in read_dir.filter_map(|e| e.ok()) {
-                let p = entry.path();
-                let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-                if p.is_file() && name.starts_with("crash-") && name.ends_with(".txt") {
-                    entries.push((format!("Crash Report: {}", name), p));
-                }
+    if crash_dir.is_dir()
+        && let Ok(read_dir) = fs::read_dir(&crash_dir)
+    {
+        for entry in read_dir.filter_map(|e| e.ok()) {
+            let p = entry.path();
+            let name = p
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            if p.is_file() && name.starts_with("crash-") && name.ends_with(".txt") {
+                entries.push((format!("Crash Report: {}", name), p));
             }
         }
     }
@@ -97,8 +101,14 @@ pub fn list_available_log_files(instance_path: &Path) -> Vec<(String, PathBuf)> 
 
     // Sort newest first
     entries.sort_by(|a, b| {
-        let mtime_a = a.1.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-        let mtime_b = b.1.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+        let mtime_a =
+            a.1.metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+        let mtime_b =
+            b.1.metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
         mtime_b.cmp(&mtime_a)
     });
 
@@ -136,7 +146,11 @@ pub fn read_log_text_safely(path: &Path, max_bytes: u64) -> String {
     }
 
     // Find next newline to avoid cutting a line in half
-    let start_idx = buf.iter().position(|&b| b == b'\n').map(|i| i + 1).unwrap_or(0);
+    let start_idx = buf
+        .iter()
+        .position(|&b| b == b'\n')
+        .map(|i| i + 1)
+        .unwrap_or(0);
     let slice = &buf[start_idx..];
     let tail_text = String::from_utf8_lossy(slice);
 
@@ -192,7 +206,8 @@ pub fn analyze_log_content(
     }
 
     // 2. Suspected mods section
-    let suspected_section_re = Regex::new(r"(?is)(?:-- Suspected Mods --|Suspected Mods:)(.*?)(?:\n\s*\n|--|\z)").unwrap();
+    let suspected_section_re =
+        Regex::new(r"(?is)(?:-- Suspected Mods --|Suspected Mods:)(.*?)(?:\n\s*\n|--|\z)").unwrap();
     if let Some(caps) = suspected_section_re.captures(content) {
         let raw_section = &caps[1];
         let name_clean_re = Regex::new(r"^([^()]+)").unwrap();
@@ -212,7 +227,9 @@ pub fn analyze_log_content(
     }
 
     // 3. Out of memory check
-    if content.contains("java.lang.OutOfMemoryError") || content.contains("GC overhead limit exceeded") {
+    if content.contains("java.lang.OutOfMemoryError")
+        || content.contains("GC overhead limit exceeded")
+    {
         analysis.category = "out_of_memory".to_string();
         if analysis.title.is_empty() {
             analysis.title = "Out of Memory (Java heap space)".to_string();
@@ -265,16 +282,26 @@ pub fn analyze_log_content(
         if full_match.contains("requires") || full_match.contains("missing") {
             analysis.category = "missing_dependency".to_string();
             analysis.title = "Missing Mod Dependencies".to_string();
-            analysis.summary = "The game failed to launch because required mod dependencies are missing.".to_string();
+            analysis.summary =
+                "The game failed to launch because required mod dependencies are missing."
+                    .to_string();
             let matched_text = caps.get(0).unwrap().as_str();
             let snippet = &matched_text[..std::cmp::min(300, matched_text.len())];
-            analysis.recommendation = format!("Install the missing dependencies listed below:\n{}", snippet.trim());
+            analysis.recommendation = format!(
+                "Install the missing dependencies listed below:\n{}",
+                snippet.trim()
+            );
 
             let req_re = Regex::new(r#"requires\s+['"]?([a-zA-Z0-9_\-]+)"#).unwrap();
             for m in req_re.captures_iter(matched_text) {
                 let dep_name = m[1].to_string();
                 let lower = dep_name.to_lowercase();
-                if lower != "minecraft" && lower != "fabric" && lower != "forge" && lower != "neoforge" && !analysis.suspected_mods.contains(&dep_name) {
+                if lower != "minecraft"
+                    && lower != "fabric"
+                    && lower != "forge"
+                    && lower != "neoforge"
+                    && !analysis.suspected_mods.contains(&dep_name)
+                {
                     analysis.suspected_mods.push(dep_name);
                 }
             }
@@ -288,8 +315,14 @@ pub fn analyze_log_content(
         let dup_mod = caps[1].to_string();
         analysis.category = "duplicate_mod".to_string();
         analysis.title = format!("Duplicate Mod Detected: {}", dup_mod);
-        analysis.summary = format!("Multiple files with the same mod ID \"{}\" were found in your mods folder.", dup_mod);
-        analysis.recommendation = format!("Remove older or duplicate jar files for \"{}\" from the mods directory.", dup_mod);
+        analysis.summary = format!(
+            "Multiple files with the same mod ID \"{}\" were found in your mods folder.",
+            dup_mod
+        );
+        analysis.recommendation = format!(
+            "Remove older or duplicate jar files for \"{}\" from the mods directory.",
+            dup_mod
+        );
         if !analysis.suspected_mods.contains(&dup_mod) {
             analysis.suspected_mods.push(dup_mod);
         }
@@ -314,7 +347,8 @@ pub fn analyze_log_content(
         if analysis.title.is_empty() {
             analysis.title = "Mixin Injection Conflict".to_string();
         }
-        analysis.summary = "A mod failed to inject bytecode into the game (Mixin conflict).".to_string();
+        analysis.summary =
+            "A mod failed to inject bytecode into the game (Mixin conflict).".to_string();
 
         let mixin_re = Regex::new(r"in class \[(.*?)\]").unwrap();
         let target_info = mixin_re
@@ -330,7 +364,9 @@ pub fn analyze_log_content(
         }
 
         if !analysis.suspected_mods.is_empty() {
-            let names_str = analysis.suspected_mods[..std::cmp::min(3, analysis.suspected_mods.len())].join(", ");
+            let names_str = analysis.suspected_mods
+                [..std::cmp::min(3, analysis.suspected_mods.len())]
+                .join(", ");
             analysis.recommendation = format!(
                 "Conflict detected involving {}{}. Try updating these mods to the latest version or test removing them one by one.",
                 names_str, target_info
@@ -345,11 +381,17 @@ pub fn analyze_log_content(
     }
 
     // 9. Caused by: exception extraction
-    let caused_by_re = Regex::new(r"Caused by:\s*([a-zA-Z0-9_\.]+(?:Exception|Error|Throwable))(?::\s*([^\r\n]+))?").unwrap();
+    let caused_by_re = Regex::new(
+        r"Caused by:\s*([a-zA-Z0-9_\.]+(?:Exception|Error|Throwable))(?::\s*([^\r\n]+))?",
+    )
+    .unwrap();
     let mut last_cause = None;
     for caps in caused_by_re.captures_iter(content) {
         let ex_class = caps[1].to_string();
-        let ex_msg = caps.get(2).map(|m| m.as_str().trim().to_string()).unwrap_or_default();
+        let ex_msg = caps
+            .get(2)
+            .map(|m| m.as_str().trim().to_string())
+            .unwrap_or_default();
         last_cause = Some((ex_class, ex_msg));
     }
 
@@ -357,7 +399,7 @@ pub fn analyze_log_content(
         analysis.category = "mod_exception".to_string();
         analysis.exception_class = ex_class.clone();
         analysis.exception_message = ex_msg.clone();
-        let short_class = ex_class.split('.').last().unwrap_or(&ex_class);
+        let short_class = ex_class.split('.').next_back().unwrap_or(&ex_class);
         analysis.title = format!("Crash caused by {}", short_class);
         analysis.summary = if !ex_msg.is_empty() {
             format!("{}: {}", ex_class, ex_msg)
@@ -374,20 +416,27 @@ pub fn analyze_log_content(
 
         if let Some(known_mods) = known_mod_names {
             for mod_n in known_mods {
-                if mod_n.len() > 3 && content.to_lowercase().contains(&mod_n.to_lowercase()) && !analysis.suspected_mods.contains(mod_n) {
+                if mod_n.len() > 3
+                    && content.to_lowercase().contains(&mod_n.to_lowercase())
+                    && !analysis.suspected_mods.contains(mod_n)
+                {
                     analysis.suspected_mods.push(mod_n.clone());
                 }
             }
         }
 
         if !analysis.suspected_mods.is_empty() {
-            let names_str = analysis.suspected_mods[..std::cmp::min(4, analysis.suspected_mods.len())].join(", ");
+            let names_str = analysis.suspected_mods
+                [..std::cmp::min(4, analysis.suspected_mods.len())]
+                .join(", ");
             analysis.recommendation = format!(
                 "The crash trace indicates an issue related to: {}. Check that these mods match your Minecraft and loader version.",
                 names_str
             );
         } else {
-            analysis.recommendation = "Review the full stack trace below to identify the failing mod or library.".to_string();
+            analysis.recommendation =
+                "Review the full stack trace below to identify the failing mod or library."
+                    .to_string();
         }
         return analysis;
     }
@@ -404,7 +453,8 @@ pub fn analyze_log_content(
             analysis.title = "Errors Found in Log".to_string();
             let summary_slice = &last_error[..std::cmp::min(200, last_error.len())];
             analysis.summary = summary_slice.to_string();
-            analysis.recommendation = "Review the highlighted error lines in the log viewer.".to_string();
+            analysis.recommendation =
+                "Review the highlighted error lines in the log viewer.".to_string();
             return analysis;
         }
     }
@@ -430,7 +480,12 @@ pub fn analyze_instance_logs(
 
     let target_pair = log_files
         .iter()
-        .find(|(_, p)| p.file_name().unwrap_or_default().to_string_lossy().contains("crash-"))
+        .find(|(_, p)| {
+            p.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .contains("crash-")
+        })
         .unwrap_or(&log_files[0]);
 
     let (_, file_path) = target_pair;
@@ -439,11 +494,21 @@ pub fn analyze_instance_logs(
         return None;
     }
 
-    let file_type = if file_path.file_name().unwrap_or_default().to_string_lossy().contains("crash-") {
+    let file_type = if file_path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .contains("crash-")
+    {
         "crash_report"
     } else {
         "log"
     };
 
-    Some(analyze_log_content(&content, file_path, file_type, known_mod_names))
+    Some(analyze_log_content(
+        &content,
+        file_path,
+        file_type,
+        known_mod_names,
+    ))
 }

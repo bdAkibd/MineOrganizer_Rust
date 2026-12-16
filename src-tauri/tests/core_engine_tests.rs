@@ -14,8 +14,8 @@ use tauri_app_lib::core::scanners::launchers::{
 use tauri_app_lib::core::scanners::mod_cache::scan_mods_dir_cached;
 use tauri_app_lib::core::scanners::mod_parser::{parse_mod_jar, scan_mods_dir_parallel};
 use tauri_app_lib::core::virtualization::engine::{
-    RollbackManifest, apply_profile, apply_profile_with_options, get_deployed_mods_info,
-    preview_profile, preview_profile_with_options, rollback_last,
+    DeployOptions, RollbackManifest, apply_profile, apply_target, get_deployed_mods_info,
+    preview_profile, preview_target, rollback_last,
 };
 use tauri_app_lib::{
     core::versions::compatibility::{Candidate, Context, Status, evaluate},
@@ -255,7 +255,7 @@ fn test_virtualization_preview_and_apply() {
     let plan = preview_profile(
         &instance_dir,
         "Test Profile",
-        &[mod_hash.clone()],
+        std::slice::from_ref(&mod_hash),
         &library_dir,
         Some("1.20.1"),
         Some("Fabric"),
@@ -270,7 +270,7 @@ fn test_virtualization_preview_and_apply() {
     let result = apply_profile(
         &instance_dir,
         "Test Profile",
-        &[mod_hash.clone()],
+        std::slice::from_ref(&mod_hash),
         &library_dir,
         Some(&backup_dir),
         Some("1.20.1"),
@@ -695,15 +695,17 @@ fn test_virtualization_add_only_new_mode() {
     create_dummy_mod_jar(&mods_dir.join("external_custom.jar"), "ext", "External");
 
     // Preview in add_only_new mode: should NOT remove old_mod.jar, should only create new_mod.jar
-    let plan = preview_profile_with_options(
+    let plan = preview_target(
         &instance_dir,
         "Incremental Profile",
         &[h_kept.clone(), h_new.clone()],
         &library_dir,
-        Some("26.3"),
-        Some("Fabric"),
-        true,
-        None,
+        DeployOptions {
+            game: Some("26.3"),
+            loader: Some("Fabric"),
+            add_only_new: true,
+            ..Default::default()
+        },
     );
 
     assert!(plan.errors.is_empty());
@@ -718,16 +720,18 @@ fn test_virtualization_add_only_new_mode() {
     );
 
     // Apply in add_only_new mode
-    let res = apply_profile_with_options(
+    let res = apply_target(
         &instance_dir,
         "Incremental Profile",
         &[h_kept, h_new],
         &library_dir,
         Some(&backup_dir),
-        Some("26.3"),
-        Some("Fabric"),
-        true,
-        None,
+        DeployOptions {
+            game: Some("26.3"),
+            loader: Some("Fabric"),
+            add_only_new: true,
+            ..Default::default()
+        },
     )
     .unwrap();
 
