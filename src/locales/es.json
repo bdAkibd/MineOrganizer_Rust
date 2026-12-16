@@ -604,5 +604,22 @@
   "no_matching_files": "No hay archivos para la versión de Minecraft y el cargador seleccionados.",
   "show_all_versions": "Mostrar todas las versiones",
   "update_channel": "Canal de actualizaciones",
-  "invalid_jar": "El JAR descargado no es válido o está dañado."
+  "invalid_jar": "El JAR descargado no es válido o está dañado.",
+  "choose_mods_dir": "Selecciona la carpeta mods",
+  "target_mismatch": "La carpeta no coincide con el perfil",
+  "target_missing": "Carpeta no encontrada",
+  "preview_changed": "Los archivos cambiaron. Abre de nuevo la vista previa.",
+  "rollback_changed": "Archivo modificado o sin verificar. Se ha conservado.",
+  "rollback_missing": "Falta el archivo de origen. Reversión incompleta.",
+  "rollback_legacy": "El manifiesto antiguo carece de datos de verificación. Archivo omitido.",
+  "rollback_done": "Última operación deshecha",
+  "No applied operations are available for rollback.": "No hay operaciones que deshacer",
+  "profile_applied": "Perfil aplicado",
+  "import_incomplete": "Importación incompleta",
+  "import_done": "Importación completa",
+  "import_imported": "Añadidos",
+  "import_reused": "Reutilizados",
+  "import_skipped": "Omitidos",
+  "import_errors": "Errores",
+  "invalid_filename": "Ruta de archivo no válida"
 }

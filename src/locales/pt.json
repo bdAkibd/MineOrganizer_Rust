@@ -604,5 +604,22 @@
   "no_matching_files": "Nenhum arquivo encontrado para a versão do Minecraft e o carregador selecionados.",
   "show_all_versions": "Mostrar todas as versões",
   "update_channel": "Canal de atualizações",
-  "invalid_jar": "O JAR baixado é inválido ou está danificado."
+  "invalid_jar": "O JAR baixado é inválido ou está danificado.",
+  "choose_mods_dir": "Escolha a pasta mods",
+  "target_mismatch": "A pasta não corresponde ao perfil",
+  "target_missing": "Pasta não encontrada",
+  "preview_changed": "Os arquivos mudaram. Abra a prévia novamente.",
+  "rollback_changed": "Arquivo alterado ou não verificável. Mantido intacto.",
+  "rollback_missing": "Arquivo de origem ausente. Reversão incompleta.",
+  "rollback_legacy": "Manifesto antigo sem dados de verificação. Arquivo ignorado.",
+  "rollback_done": "Última operação desfeita",
+  "No applied operations are available for rollback.": "Nenhuma operação a desfazer",
+  "profile_applied": "Perfil aplicado",
+  "import_incomplete": "Importação incompleta",
+  "import_done": "Importação concluída",
+  "import_imported": "Adicionados",
+  "import_reused": "Reutilizados",
+  "import_skipped": "Ignorados",
+  "import_errors": "Erros",
+  "invalid_filename": "Caminho inválido"
 }

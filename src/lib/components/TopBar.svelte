@@ -1,9 +1,9 @@
 <script lang="ts">
   import { appState } from '$lib/store.svelte';
-  import { t } from '$lib/i18n.svelte';
+  import { t, issueText } from '$lib/i18n.svelte';
   import { rollbackLast } from '$lib/api';
   import {
-    Play,
+    X, Play,
     RotateCcw,
     RefreshCw,
     Search,
@@ -31,13 +31,20 @@
     await appState.openVirtualizationPreview(prof);
   }
 
+  let rollbackError = $state('');
+  let rollingBack = $state(false);
   async function handleRollback() {
+    if (rollingBack) return;
+    rollingBack = true;
+    rollbackError = '';
     try {
-      const msg = await rollbackLast();
-      appState.showToast(msg, 'success');
+      await rollbackLast();
+      appState.showToast(t('rollback_done'), 'success');
       await appState.refreshInstances();
     } catch (e: any) {
-      appState.showToast(e?.message || String(e), 'error');
+      rollbackError = issueText(String(e?.message || e));
+    } finally {
+      rollingBack = false;
     }
   }
 
@@ -93,7 +100,7 @@
 
     <!-- Rollback -->
     <button
-      onclick={handleRollback}
+      onclick={handleRollback} disabled={rollingBack}
       title={t('Rollback Last Virtualization')}
       class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:text-zinc-100 bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-700/60 transition-all shadow-sm"
     >
@@ -111,3 +118,10 @@
     </button>
   </div>
 </header>
+
+{#if rollbackError}
+  <div role="alert" class="flex gap-2 px-6 py-3 bg-amber-950 text-xs text-amber-200 max-h-40 overflow-auto">
+    <div class="flex-1 break-all whitespace-pre-wrap">{rollbackError}</div>
+    <button aria-label={t('Close')} onclick={() => rollbackError = ''}><X class="w-4 h-4" /></button>
+  </div>
+{/if}

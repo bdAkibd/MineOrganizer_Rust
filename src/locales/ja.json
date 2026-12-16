@@ -604,5 +604,22 @@
   "no_matching_files": "選択した Minecraft のバージョンとローダーに合うファイルがありません。",
   "show_all_versions": "すべてのバージョンを表示",
   "update_channel": "更新チャンネル",
-  "invalid_jar": "ダウンロードした JAR は無効か破損しています。"
+  "invalid_jar": "ダウンロードした JAR は無効か破損しています。",
+  "choose_mods_dir": "mods フォルダーを選択",
+  "target_mismatch": "フォルダーがプロファイルと一致しません",
+  "target_missing": "フォルダーが見つかりません",
+  "preview_changed": "ファイルが変更されました。プレビューを開き直してください。",
+  "rollback_changed": "変更されたか確認できないファイルをそのまま残しました。",
+  "rollback_missing": "元のファイルがないため復元が完了していません。",
+  "rollback_legacy": "古いマニフェストに確認情報がないためファイルをスキップしました。",
+  "rollback_done": "直前の操作を取り消しました",
+  "No applied operations are available for rollback.": "取り消せる操作はありません",
+  "profile_applied": "プロファイルを適用しました",
+  "import_incomplete": "一部のファイルをインポートできませんでした",
+  "import_done": "インポート完了",
+  "import_imported": "追加",
+  "import_reused": "再利用",
+  "import_skipped": "スキップ",
+  "import_errors": "エラー",
+  "invalid_filename": "無効なファイルパス"
 }

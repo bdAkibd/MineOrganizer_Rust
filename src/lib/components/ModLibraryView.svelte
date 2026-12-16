@@ -4,7 +4,7 @@
   import type { versionChecks } from '$lib/versionChecks.svelte';
   import { appState } from '$lib/store.svelte';
   import { t } from '$lib/i18n.svelte';
-  import type { ModFile } from '$lib/types';
+  import type { ModFile, ModpackImportResult } from '$lib/types';
   import {
     Boxes,
     Filter,
@@ -61,66 +61,52 @@
     };
   });
 
-  async function handleImportPaths(paths: string[]) {
-    const libDir = appState.userData.settings.library_dir || './mods_library';
-    appState.isLoading = true;
+  type Receipt = Pick<ModpackImportResult, 'imported' | 'reused' | 'skipped' | 'errors'>;
+  let receipt = $state<Receipt | null>(null);
+  const groups = ['imported', 'reused', 'skipped', 'errors'] as const;
+  let importing = false;
+
+  async function runImport(inputs: (File | string[])[]) {
+    if (importing || !inputs.length) return;
+    importing = appState.isLoading = true;
+    const library = appState.userData.settings.library_dir || './mods_library';
+    const result: Receipt = { imported: [], reused: [], skipped: [], errors: [] };
     try {
-      const imported = await importFilesToLibrary(paths, libDir);
-      await appState.refreshLibraryMods();
-      appState.showToast(`Imported ${imported.length} file(s) to library`, 'success');
-    } catch (e: any) {
-      appState.showToast(`Import failed: ${e?.message || e}`, 'error');
-    } finally {
-      appState.isLoading = false;
-    }
-  }
-
-  async function handleFileInputChange(e: Event) {
-    const input = e.target as HTMLInputElement;
-    if (!input.files || input.files.length === 0) return;
-
-    const libDir = appState.userData.settings.library_dir || './mods_library';
-    appState.isLoading = true;
-    let count = 0;
-
-    try {
-      for (const file of Array.from(input.files)) {
-        const buffer = await file.arrayBuffer();
-        const res = await saveBinaryToLibrary(file.name, new Uint8Array(buffer), libDir);
-        count += res.length;
+      for (const input of inputs) {
+        try {
+          const outcome = Array.isArray(input)
+            ? await importFilesToLibrary(input, library)
+            : await saveBinaryToLibrary(input.name, new Uint8Array(await input.arrayBuffer()), library);
+          for (const key of groups) result[key].push(...outcome[key]);
+          if (!outcome.success && !outcome.errors.length && !outcome.skipped.length) {
+            result.skipped.push(Array.isArray(input) ? input.join(', ') : input.name);
+          }
+        } catch (e) {
+          result.errors.push(String(e));
+        }
       }
+      receipt = result;
       await appState.refreshLibraryMods();
-      appState.showToast(`Imported ${count} file(s) to library`, 'success');
-    } catch (e: any) {
-      appState.showToast(`Import failed: ${e?.message || e}`, 'error');
     } finally {
-      appState.isLoading = false;
-      input.value = '';
+      importing = appState.isLoading = false;
     }
   }
 
-  async function handleHtmlDrop(e: DragEvent) {
+  function handleImportPaths(paths: string[]) {
+    return runImport([paths]);
+  }
+
+  function handleFileInputChange(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const files = Array.from(input.files || []);
+    input.value = '';
+    return runImport(files);
+  }
+
+  function handleHtmlDrop(e: DragEvent) {
     e.preventDefault();
     isDraggingOver = false;
-    if (!e.dataTransfer?.files || e.dataTransfer.files.length === 0) return;
-
-    const libDir = appState.userData.settings.library_dir || './mods_library';
-    appState.isLoading = true;
-    let count = 0;
-
-    try {
-      for (const file of Array.from(e.dataTransfer.files)) {
-        const buffer = await file.arrayBuffer();
-        const res = await saveBinaryToLibrary(file.name, new Uint8Array(buffer), libDir);
-        count += res.length;
-      }
-      await appState.refreshLibraryMods();
-      appState.showToast(`Imported ${count} file(s) to library`, 'success');
-    } catch (e: any) {
-      appState.showToast(`Import failed: ${e?.message || e}`, 'error');
-    } finally {
-      appState.isLoading = false;
-    }
+    return runImport(Array.from(e.dataTransfer?.files || []));
   }
 
   function handleModContextMenu(e: MouseEvent, mod: ModFile) {
@@ -214,6 +200,27 @@
       <h3 class="text-base font-bold text-white mb-1">{t('Drop files to import into Library')}</h3>
       <p class="text-xs text-violet-200">{t('Supports .jar mods, .zip archives, and .mrpack / .morgpack packages')}</p>
     </div>
+  {/if}
+
+  {#if receipt}
+    <section class="px-6 py-3 bg-zinc-900/80 border-b border-zinc-800 text-xs max-h-52 overflow-y-auto shrink-0" aria-live="polite">
+      <div class="flex items-center justify-between mb-1">
+        <strong class={receipt.errors.length || receipt.skipped.length ? 'text-amber-300' : 'text-emerald-300'}>
+          {t(receipt.errors.length || receipt.skipped.length ? 'import_incomplete' : 'import_done')}
+        </strong>
+        <button aria-label={t('Close')} onclick={() => receipt = null}><X class="w-4 h-4 text-zinc-400" /></button>
+      </div>
+      {#each groups as key}
+        {#if receipt[key].length}
+          <details open={key === 'errors' || key === 'skipped'} class="text-zinc-300 py-1">
+            <summary class="cursor-pointer">{t('import_' + key)} · {receipt[key].length}</summary>
+            {#each receipt[key] as line}
+              <div class="pl-4 leading-relaxed break-all">{line.split(' · ').map(part => t(part)).join(' · ')}</div>
+            {/each}
+          </details>
+        {/if}
+      {/each}
+    </section>
   {/if}
 
   <!-- Filter Toolbar -->

@@ -604,5 +604,22 @@
   "no_matching_files": "找不到符合所選 Minecraft 版本和載入器的檔案。",
   "show_all_versions": "顯示所有版本",
   "update_channel": "更新頻道",
-  "invalid_jar": "下載的 JAR 無效或已損壞。"
+  "invalid_jar": "下載的 JAR 無效或已損壞。",
+  "choose_mods_dir": "選擇 mods 資料夾",
+  "target_mismatch": "資料夾與設定檔不符",
+  "target_missing": "找不到資料夾",
+  "preview_changed": "檔案已變更，請重新開啟預覽。",
+  "rollback_changed": "檔案已變更或無法驗證，已保留。",
+  "rollback_missing": "缺少來源檔案，復原未完成。",
+  "rollback_legacy": "舊資訊清單缺少驗證資料，已略過檔案。",
+  "rollback_done": "已復原上次操作",
+  "No applied operations are available for rollback.": "沒有可復原的操作",
+  "profile_applied": "已套用設定檔",
+  "import_incomplete": "匯入未全部完成",
+  "import_done": "匯入完成",
+  "import_imported": "已新增",
+  "import_reused": "已重用",
+  "import_skipped": "已略過",
+  "import_errors": "錯誤",
+  "invalid_filename": "無效的檔案路徑"
 }

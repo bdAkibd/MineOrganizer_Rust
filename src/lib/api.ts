@@ -75,8 +75,8 @@ export async function parseSingleMod(filePath: string): Promise<ModFile> {
 export async function importFilesToLibrary(
   sourcePaths: string[],
   libraryDir: string
-): Promise<string[]> {
-  return invoke<string[]>('import_files_to_library_cmd', {
+): Promise<ModpackImportResult> {
+  return invoke<ModpackImportResult>('import_files_to_library_cmd', {
     sourcePaths,
     libraryDir,
   });
@@ -86,8 +86,8 @@ export async function saveBinaryToLibrary(
   fileName: string,
   bytes: number[] | Uint8Array,
   libraryDir: string
-): Promise<string[]> {
-  return invoke<string[]>('save_binary_to_library_cmd', {
+): Promise<ModpackImportResult> {
+  return invoke<ModpackImportResult>('save_binary_to_library_cmd', {
     fileName,
     bytes: Array.from(bytes),
     libraryDir,
@@ -102,46 +102,24 @@ export async function deleteModFile(filePath: string): Promise<boolean> {
 // Virtualization
 // ============================================================================
 
-export async function previewProfile(
-  instancePath: string,
-  profileName: string,
-  desiredHashes: string[],
-  libraryDir: string,
-  mcVersion?: string | null,
-  loader?: string | null,
-  addOnlyNew: boolean = false
-): Promise<VirtualizationPlan> {
-  return invoke<VirtualizationPlan>('preview_profile_cmd', {
-    instancePath,
-    profileName,
-    desiredHashes,
-    libraryDir,
-    mcVersion: mcVersion || null,
-    loader: loader || null,
-    addOnlyNew,
-  });
+export interface Deployment {
+  instancePath: string;
+  profileName: string;
+  desiredHashes: string[];
+  libraryDir: string;
+  mcVersion: string | null;
+  loader: string | null;
+  loaderVersion?: string | null;
+  addOnlyNew: boolean;
+  destination?: string | null;
 }
 
-export async function applyProfile(
-  instancePath: string,
-  profileName: string,
-  desiredHashes: string[],
-  libraryDir: string,
-  backupDir?: string | null,
-  mcVersion?: string | null,
-  loader?: string | null,
-  addOnlyNew: boolean = false
-): Promise<VirtualizationResult> {
-  return invoke<VirtualizationResult>('apply_profile_cmd', {
-    instancePath,
-    profileName,
-    desiredHashes,
-    libraryDir,
-    backupDir: backupDir || null,
-    mcVersion: mcVersion || null,
-    loader: loader || null,
-    addOnlyNew,
-  });
+export function previewProfile(deployment: Deployment) {
+  return invoke<VirtualizationPlan>('preview_profile_cmd', { deployment });
+}
+
+export function applyProfile(deployment: Deployment, revision: string, backupDir?: string) {
+  return invoke<VirtualizationResult>('apply_profile_cmd', { deployment, revision, backupDir });
 }
 
 export async function getDeployedModsInfo(

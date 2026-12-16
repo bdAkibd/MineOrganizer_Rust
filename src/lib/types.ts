@@ -105,6 +105,9 @@ export interface VirtualizationPlan {
   mods_dir?: string | null;
   actions: VirtualizationAction[];
   errors: string[];
+  choices: string[];
+  warnings: string[];
+  revision: string;
   can_apply: bool;
 }
 
@@ -256,6 +259,11 @@ export interface ModpackExportReport {
 }
 
 export interface ModpackImportResult {
+  success: boolean;
+  imported: string[];
+  reused: string[];
+  skipped: string[];
+  errors: string[];
   name: string;
   format: string;
   minecraft_version: string;

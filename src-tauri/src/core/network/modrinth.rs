@@ -520,7 +520,7 @@ pub(super) fn parse_version(item: &serde_json::Value) -> ModrinthVersion {
     }
 }
 
-fn valid_jar(path: &Path) -> bool {
+pub(crate) fn valid_jar(path: &Path) -> bool {
     let Ok(file) = std::fs::File::open(path) else {
         return false;
     };

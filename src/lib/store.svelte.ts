@@ -344,7 +344,10 @@ class AppState {
     }
   }
 
-  async openVirtualizationPreview(profile: Profile, addOnlyNew: boolean = this.virtualizationAddOnlyNew) {
+  private previewSequence = 0;
+  deployment = $state.raw<api.Deployment | null>(null);
+  async openVirtualizationPreview(profile: Profile, addOnlyNew = this.virtualizationAddOnlyNew, destination?: string | null) {
+    const request = ++this.previewSequence;
     const instancePath = profile.instance_path || this.selectedInstance?.path;
     if (!instancePath) {
       this.showToast(i18n.t('Please link an environment/instance to this profile first.'), 'error');
@@ -352,27 +355,29 @@ class AppState {
     }
 
     const libraryDir = this.userData.settings.library_dir || './mods_library';
+    this.virtualizationPlan = null;
     this.virtualizationProfile = profile;
     this.virtualizationAddOnlyNew = addOnlyNew;
     this.virtualizationLoading = true;
     this.virtualizationModalOpen = true;
 
     try {
-      const plan = await api.previewProfile(
-        instancePath,
-        profile.name,
-        profile.enabled_mod_hashes,
-        libraryDir,
-        profile.minecraft_version,
-        profile.loader,
-        addOnlyNew
-      );
-      this.virtualizationPlan = plan;
+      const requestData: api.Deployment = {
+        instancePath, profileName: profile.name, desiredHashes: [...profile.enabled_mod_hashes],
+        libraryDir, mcVersion: this.profileVersion(profile), loader: this.profileLoader(profile),
+        addOnlyNew, destination, loaderVersion: profile.loader_version
+      };
+      const plan = await api.previewProfile(requestData);
+      if (request === this.previewSequence) {
+        this.deployment = { ...requestData, destination: plan.mods_dir };
+        this.virtualizationPlan = plan;
+      }
     } catch (e: any) {
+      if (request !== this.previewSequence) return;
       this.showToast(`${i18n.t('Preview failed')}: ${e?.message || e}`, 'error');
       this.virtualizationModalOpen = false;
     } finally {
-      this.virtualizationLoading = false;
+      if (request === this.previewSequence) this.virtualizationLoading = false;
     }
   }
 

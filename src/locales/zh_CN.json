@@ -604,5 +604,22 @@
   "no_matching_files": "找不到适用于所选 Minecraft 版本和加载器的文件。",
   "show_all_versions": "显示所有版本",
   "update_channel": "更新通道",
-  "invalid_jar": "下载的 JAR 无效或已损坏。"
+  "invalid_jar": "下载的 JAR 无效或已损坏。",
+  "choose_mods_dir": "选择 mods 文件夹",
+  "target_mismatch": "文件夹与配置不匹配",
+  "target_missing": "找不到文件夹",
+  "preview_changed": "文件已更改，请重新打开预览。",
+  "rollback_changed": "文件已更改或无法验证，已保留。",
+  "rollback_missing": "缺少源文件，回滚未完成。",
+  "rollback_legacy": "旧清单缺少验证信息，已跳过文件。",
+  "rollback_done": "已撤销上次操作",
+  "No applied operations are available for rollback.": "没有可撤销的操作",
+  "profile_applied": "已应用配置",
+  "import_incomplete": "导入未全部完成",
+  "import_done": "导入完成",
+  "import_imported": "已添加",
+  "import_reused": "已复用",
+  "import_skipped": "已跳过",
+  "import_errors": "错误",
+  "invalid_filename": "文件路径无效"
 }

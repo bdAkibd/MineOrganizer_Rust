@@ -630,5 +630,22 @@
   "no_matching_files": "Для выбранной версии Minecraft и загрузчика подходящих файлов не найдено.",
   "show_all_versions": "Показать все версии",
   "update_channel": "Канал обновлений",
-  "invalid_jar": "Загруженный JAR недействителен или повреждён."
+  "invalid_jar": "Загруженный JAR недействителен или повреждён.",
+  "choose_mods_dir": "Выберите папку mods",
+  "target_mismatch": "Папка не соответствует профилю",
+  "target_missing": "Папка не найдена",
+  "preview_changed": "Файлы изменились. Откройте предпросмотр заново.",
+  "rollback_changed": "Файл изменился или не прошёл проверку. Оставлен без изменений.",
+  "rollback_missing": "Исходный файл отсутствует. Откат не завершён.",
+  "rollback_legacy": "В старом манифесте недостаточно данных для проверки. Файл пропущен.",
+  "rollback_done": "Последняя операция отменена",
+  "No applied operations are available for rollback.": "Нет операций для отката",
+  "profile_applied": "Профиль применён",
+  "import_incomplete": "Импорт выполнен не полностью",
+  "import_done": "Импорт завершён",
+  "import_imported": "Добавлено",
+  "import_reused": "Использовано существующих файлов",
+  "import_skipped": "Пропущено",
+  "import_errors": "Ошибки",
+  "invalid_filename": "Недопустимый путь к файлу"
 }

@@ -630,5 +630,22 @@
   "no_matching_files": "No files match the selected Minecraft version and loader.",
   "show_all_versions": "Show all versions",
   "update_channel": "Update channel",
-  "invalid_jar": "The downloaded JAR is invalid or damaged."
+  "invalid_jar": "The downloaded JAR is invalid or damaged.",
+  "choose_mods_dir": "Choose a mods folder",
+  "target_mismatch": "The folder does not match the profile",
+  "target_missing": "Folder not found",
+  "preview_changed": "Files changed. Open the preview again.",
+  "rollback_changed": "File changed or could not be verified. Left untouched.",
+  "rollback_missing": "Source missing. Rollback incomplete.",
+  "rollback_legacy": "Old manifest lacks verification data. File skipped.",
+  "rollback_done": "Last operation undone",
+  "No applied operations are available for rollback.": "No operations to undo",
+  "profile_applied": "Profile applied",
+  "import_incomplete": "Import incomplete",
+  "import_done": "Import complete",
+  "import_imported": "Added",
+  "import_reused": "Reused",
+  "import_skipped": "Skipped",
+  "import_errors": "Errors",
+  "invalid_filename": "Invalid file path"
 }

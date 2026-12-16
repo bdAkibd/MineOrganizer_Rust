@@ -604,5 +604,22 @@
   "no_matching_files": "Aucun fichier ne correspond à la version de Minecraft et au chargeur sélectionnés.",
   "show_all_versions": "Afficher toutes les versions",
   "update_channel": "Canal de mise à jour",
-  "invalid_jar": "Le fichier JAR téléchargé est invalide ou endommagé."
+  "invalid_jar": "Le fichier JAR téléchargé est invalide ou endommagé.",
+  "choose_mods_dir": "Choisir le dossier mods",
+  "target_mismatch": "Le dossier ne correspond pas au profil",
+  "target_missing": "Dossier introuvable",
+  "preview_changed": "Les fichiers ont changé. Rouvrez l’aperçu.",
+  "rollback_changed": "Fichier modifié ou invérifiable. Laissé intact.",
+  "rollback_missing": "Source absente. Annulation incomplète.",
+  "rollback_legacy": "Ancien manifeste sans données de vérification. Fichier ignoré.",
+  "rollback_done": "Dernière opération annulée",
+  "No applied operations are available for rollback.": "Aucune opération à annuler",
+  "profile_applied": "Profil appliqué",
+  "import_incomplete": "Importation incomplète",
+  "import_done": "Importation terminée",
+  "import_imported": "Ajoutés",
+  "import_reused": "Réutilisés",
+  "import_skipped": "Ignorés",
+  "import_errors": "Erreurs",
+  "invalid_filename": "Chemin de fichier invalide"
 }

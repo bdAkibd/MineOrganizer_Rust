@@ -3,64 +3,74 @@ use tauri::command;
 
 use crate::core::scanners::mod_cache::default_mod_cache_path;
 use crate::core::virtualization::engine::{
-    apply_profile_with_options, get_deployed_mods_info, preview_profile_with_options, rollback_last,
-    DeployedModsInfo, VirtualizationPlan, VirtualizationResult,
+    DeployOptions, DeployedModsInfo, VirtualizationPlan, VirtualizationResult, apply_target,
+    get_deployed_mods_info, preview_target, rollback_last,
 };
 
-#[command]
-pub async fn preview_profile_cmd(
-    instance_path: String,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Deployment {
+    instance_path: PathBuf,
     profile_name: String,
     desired_hashes: Vec<String>,
-    library_dir: String,
+    library_dir: PathBuf,
     mc_version: Option<String>,
     loader: Option<String>,
-    add_only_new: Option<bool>,
-) -> Result<VirtualizationPlan, String> {
+    loader_version: Option<String>,
+    add_only_new: bool,
+    destination: Option<PathBuf>,
+}
+
+impl Deployment {
+    fn options<'a>(&'a self, cache: &'a std::path::Path) -> DeployOptions<'a> {
+        DeployOptions {
+            game: self.mc_version.as_deref(),
+            loader: self.loader.as_deref(),
+            build: self.loader_version.as_deref(),
+            add_only_new: self.add_only_new,
+            destination: self.destination.as_deref(),
+            cache: Some(cache),
+            revision: None,
+        }
+    }
+}
+
+#[command]
+pub async fn preview_profile_cmd(deployment: Deployment) -> Result<VirtualizationPlan, String> {
     tokio::task::spawn_blocking(move || {
-        let cache_path = default_mod_cache_path();
-        preview_profile_with_options(
-            &PathBuf::from(&instance_path),
-            &profile_name,
-            &desired_hashes,
-            &PathBuf::from(&library_dir),
-            mc_version.as_deref(),
-            loader.as_deref(),
-            add_only_new.unwrap_or(false),
-            Some(&cache_path),
+        preview_target(
+            &deployment.instance_path,
+            &deployment.profile_name,
+            &deployment.desired_hashes,
+            &deployment.library_dir,
+            deployment.options(&default_mod_cache_path()),
         )
     })
     .await
-    .map_err(|e| format!("Preview task failed: {}", e))
+    .map_err(|e| e.to_string())
 }
 
 #[command]
 pub async fn apply_profile_cmd(
-    instance_path: String,
-    profile_name: String,
-    desired_hashes: Vec<String>,
-    library_dir: String,
-    backup_dir: Option<String>,
-    mc_version: Option<String>,
-    loader: Option<String>,
-    add_only_new: Option<bool>,
+    deployment: Deployment,
+    revision: String,
+    backup_dir: Option<PathBuf>,
 ) -> Result<VirtualizationResult, String> {
     tokio::task::spawn_blocking(move || {
-        let cache_path = default_mod_cache_path();
-        apply_profile_with_options(
-            &PathBuf::from(&instance_path),
-            &profile_name,
-            &desired_hashes,
-            &PathBuf::from(&library_dir),
-            backup_dir.as_deref().map(PathBuf::from).as_deref(),
-            mc_version.as_deref(),
-            loader.as_deref(),
-            add_only_new.unwrap_or(false),
-            Some(&cache_path),
+        apply_target(
+            &deployment.instance_path,
+            &deployment.profile_name,
+            &deployment.desired_hashes,
+            &deployment.library_dir,
+            backup_dir.as_deref(),
+            DeployOptions {
+                revision: Some(&revision),
+                ..deployment.options(&default_mod_cache_path())
+            },
         )
     })
     .await
-    .map_err(|e| format!("Apply task failed: {}", e))?
+    .map_err(|e| e.to_string())?
 }
 
 #[command]

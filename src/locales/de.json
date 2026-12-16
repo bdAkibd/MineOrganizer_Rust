@@ -604,5 +604,22 @@
   "no_matching_files": "Keine passenden Dateien für die gewählte Minecraft-Version und den Modloader gefunden.",
   "show_all_versions": "Alle Versionen anzeigen",
   "update_channel": "Update-Kanal",
-  "invalid_jar": "Die heruntergeladene JAR-Datei ist ungültig oder beschädigt."
+  "invalid_jar": "Die heruntergeladene JAR-Datei ist ungültig oder beschädigt.",
+  "choose_mods_dir": "Mods-Ordner auswählen",
+  "target_mismatch": "Ordner passt nicht zum Profil",
+  "target_missing": "Ordner nicht gefunden",
+  "preview_changed": "Dateien geändert. Vorschau erneut öffnen.",
+  "rollback_changed": "Datei geändert oder nicht überprüfbar. Unverändert belassen.",
+  "rollback_missing": "Quelldatei fehlt. Rücknahme unvollständig.",
+  "rollback_legacy": "Altes Manifest ohne Prüfdaten. Datei übersprungen.",
+  "rollback_done": "Letzte Aktion rückgängig gemacht",
+  "No applied operations are available for rollback.": "Keine Aktionen zum Rückgängigmachen",
+  "profile_applied": "Profil angewendet",
+  "import_incomplete": "Import unvollständig",
+  "import_done": "Import abgeschlossen",
+  "import_imported": "Hinzugefügt",
+  "import_reused": "Wiederverwendet",
+  "import_skipped": "Übersprungen",
+  "import_errors": "Fehler",
+  "invalid_filename": "Ungültiger Dateipfad"
 }

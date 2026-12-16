@@ -7,8 +7,7 @@ use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-use crate::core::network::modrinth::{ModrinthVersionFile, download_verified};
-use crate::core::scanners::mod_parser::parse_mod_jar;
+pub use super::import::import_modpack;
 use crate::models::mod_file::ModFile;
 use crate::models::profile::Profile;
 
@@ -51,8 +50,13 @@ pub struct ModpackExportReport {
     pub output_path: PathBuf,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ModpackImportResult {
+    pub success: bool,
+    pub imported: Vec<String>,
+    pub reused: Vec<String>,
+    pub skipped: Vec<String>,
+    pub errors: Vec<String>,
     pub name: String,
     pub format: String,
     pub minecraft_version: String,
@@ -244,16 +248,24 @@ pub fn inspect_modpack(archive_path: &Path) -> Result<ModpackInspectResult, Stri
 
 /// Check if a relative path avoids directory traversal (`..`) attacks.
 pub fn is_safe_relative_path(base_dir: &Path, rel_path: &str) -> bool {
-    let clean = rel_path.replace('\\', "/");
-    if clean.starts_with('/') || clean.starts_with("..") || clean.contains("/../") {
-        return false;
+    let mut path = base_dir.to_owned();
+    for part in rel_path.split(['/', '\\']) {
+        if matches!(part, "" | "." | "..") || part.contains([':', '\0']) || part.ends_with(['.', ' ']) {
+            return false;
+        }
+        path.push(part);
+        // Reject links in every existing component, including ancestors of new files.
+        match fs::symlink_metadata(&path) {
+            Ok(meta) => {
+                if meta.is_symlink() { return false; }
+                #[cfg(windows)]
+                if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 { return false; }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return false,
+        }
     }
-    let dest = base_dir.join(&clean);
-    if let (Ok(can_base), Ok(can_dest)) = (fs::canonicalize(base_dir), fs::canonicalize(&dest)) {
-        can_dest.starts_with(&can_base)
-    } else {
-        !clean.contains("..")
-    }
+    true
 }
 
 /// Export a profile to a `.morgpack` (or `.zip`) archive.
@@ -479,234 +491,5 @@ pub fn export_profile_to_modpack(
         saves_count: saves_written,
         archive_size,
         output_path: output_archive.to_path_buf(),
-    })
-}
-
-/// Import a modpack archive into the library directory and optional target instance.
-pub async fn import_modpack(
-    archive_path: &Path,
-    library_dir: &Path,
-    target_instance_path: Option<&Path>,
-) -> Result<ModpackImportResult, String> {
-    let inspect = inspect_modpack(archive_path)?;
-
-    fs::create_dir_all(library_dir).map_err(|e| e.to_string())?;
-
-    let file = File::open(archive_path).map_err(|e| format!("Failed to open archive: {}", e))?;
-    let mut arc = ZipArchive::new(file).map_err(|e| format!("Failed to read zip: {}", e))?;
-
-    let target_mc_dir = target_instance_path.map(|p| {
-        if p.join(".minecraft").is_dir() {
-            p.join(".minecraft")
-        } else {
-            p.to_path_buf()
-        }
-    });
-
-    let mut imported_mod_hashes = Vec::new();
-    let mut imported_mods_count = 0;
-    let mut imported_configs_count = 0;
-    let mut imported_resourcepacks_count = 0;
-    let mut imported_shaderpacks_count = 0;
-    let mut imported_saves_count = 0;
-    let mut seen_saves: HashSet<String> = HashSet::new();
-
-    // Handle Modrinth (.mrpack) index download if remote files are defined
-    if inspect.format == "modrinth" {
-        if let Ok(mut f) = arc.by_name("modrinth.index.json") {
-            let mut content = String::new();
-            if f.read_to_string(&mut content).is_ok() {
-                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
-                    if let Some(files) = val.get("files").and_then(|f| f.as_array()) {
-                        for item in files {
-                            let downloads = item.get("downloads").and_then(|d| d.as_array());
-                            let path_str = item.get("path").and_then(|p| p.as_str()).unwrap_or("");
-                            let filename = Path::new(path_str).file_name().unwrap_or_default().to_string_lossy().to_string();
-
-                            if let Some(dl_arr) = downloads {
-                                if let Some(first_url) = dl_arr.first().and_then(|u| u.as_str()) {
-                                    let dest = library_dir.join(&filename);
-                                    if !dest.exists() {
-                                        let expected = ModrinthVersionFile {
-                                            filename: filename.clone(),
-                                            url: first_url.to_owned(),
-                                            size: item["fileSize"].as_u64().unwrap_or_default(),
-                                            sha1: item["hashes"]["sha1"].as_str().unwrap_or_default().into(),
-                                            sha512: item["hashes"]["sha512"].as_str().unwrap_or_default().into(),
-                                            primary: true,
-                                        };
-                                        if let Ok(downloaded) = download_verified(&expected, &dest).await {
-                                            if let Ok(parsed) = parse_mod_jar(&downloaded) {
-                                                if let Some(h) = parsed.sha256 {
-                                                    imported_mod_hashes.push(h);
-                                                    imported_mods_count += 1;
-                                                }
-                                            }
-                                        }
-                                    } else if let Ok(parsed) = parse_mod_jar(&dest) {
-                                        if let Some(h) = parsed.sha256 {
-                                            imported_mod_hashes.push(h);
-                                            imported_mods_count += 1;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Extract packaged .jar files into library_dir
-    for i in 0..arc.len() {
-        let mut entry = match arc.by_index(i) {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-
-        let entry_name = entry.name().to_string();
-
-        if entry_name.to_lowercase().ends_with(".jar") && !entry.is_dir() {
-            let file_name = Path::new(&entry_name).file_name().unwrap_or_default().to_string_lossy().to_string();
-            let dest_path = library_dir.join(&file_name);
-
-            let mut out = File::create(&dest_path).map_err(|e| e.to_string())?;
-            let mut buf = Vec::new();
-            entry.read_to_end(&mut buf).map_err(|e| e.to_string())?;
-            out.write_all(&buf).map_err(|e| e.to_string())?;
-
-            if let Ok(parsed) = parse_mod_jar(&dest_path) {
-                if let Some(h) = parsed.sha256 {
-                    imported_mod_hashes.push(h);
-                    imported_mods_count += 1;
-                }
-            }
-        }
-        // Extract configs to target instance
-        else if (entry_name.starts_with("config/") || entry_name.starts_with("overrides/config/")) && !entry.is_dir() {
-            if let Some(inst_dir) = target_instance_path {
-                let rel = if entry_name.starts_with("config/") {
-                    &entry_name["config/".len()..]
-                } else {
-                    &entry_name["overrides/config/".len()..]
-                };
-
-                let target_config_dir = inst_dir.join("config");
-                if is_safe_relative_path(&target_config_dir, rel) {
-                    let dest = target_config_dir.join(rel);
-                    if let Some(parent) = dest.parent() {
-                        let _ = fs::create_dir_all(parent);
-                    }
-                    if let Ok(mut out) = File::create(&dest) {
-                        let mut buf = Vec::new();
-                        if entry.read_to_end(&mut buf).is_ok() {
-                            let _ = out.write_all(&buf);
-                            imported_configs_count += 1;
-                        }
-                    }
-                }
-            }
-        }
-        // Extract resourcepacks to target instance
-        else if (entry_name.starts_with("resourcepacks/") || entry_name.starts_with("overrides/resourcepacks/")) && !entry.is_dir() {
-            if let Some(ref mcd) = target_mc_dir {
-                let rel = if entry_name.starts_with("resourcepacks/") {
-                    &entry_name["resourcepacks/".len()..]
-                } else {
-                    &entry_name["overrides/resourcepacks/".len()..]
-                };
-                let target_dir = mcd.join("resourcepacks");
-                if is_safe_relative_path(&target_dir, rel) {
-                    let dest = target_dir.join(rel);
-                    if let Some(parent) = dest.parent() {
-                        let _ = fs::create_dir_all(parent);
-                    }
-                    if let Ok(mut out) = File::create(&dest) {
-                        let mut buf = Vec::new();
-                        if entry.read_to_end(&mut buf).is_ok() {
-                            let _ = out.write_all(&buf);
-                            if Path::new(rel).components().count() == 1 {
-                                imported_resourcepacks_count += 1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        // Extract shaderpacks to target instance
-        else if (entry_name.starts_with("shaderpacks/") || entry_name.starts_with("overrides/shaderpacks/")) && !entry.is_dir() {
-            if let Some(ref mcd) = target_mc_dir {
-                let rel = if entry_name.starts_with("shaderpacks/") {
-                    &entry_name["shaderpacks/".len()..]
-                } else {
-                    &entry_name["overrides/shaderpacks/".len()..]
-                };
-                let target_dir = mcd.join("shaderpacks");
-                if is_safe_relative_path(&target_dir, rel) {
-                    let dest = target_dir.join(rel);
-                    if let Some(parent) = dest.parent() {
-                        let _ = fs::create_dir_all(parent);
-                    }
-                    if let Ok(mut out) = File::create(&dest) {
-                        let mut buf = Vec::new();
-                        if entry.read_to_end(&mut buf).is_ok() {
-                            let _ = out.write_all(&buf);
-                            if Path::new(rel).components().count() == 1 {
-                                imported_shaderpacks_count += 1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        // Extract saves to target instance
-        else if (entry_name.starts_with("saves/") || entry_name.starts_with("overrides/saves/")) && !entry.is_dir() {
-            if let Some(ref mcd) = target_mc_dir {
-                let rel = if entry_name.starts_with("saves/") {
-                    &entry_name["saves/".len()..]
-                } else {
-                    &entry_name["overrides/saves/".len()..]
-                };
-                let target_dir = mcd.join("saves");
-                if is_safe_relative_path(&target_dir, rel) {
-                    let dest = target_dir.join(rel);
-                    if let Some(parent) = dest.parent() {
-                        let _ = fs::create_dir_all(parent);
-                    }
-                    if let Ok(mut out) = File::create(&dest) {
-                        let mut buf = Vec::new();
-                        if entry.read_to_end(&mut buf).is_ok() {
-                            let _ = out.write_all(&buf);
-                            let folder_name = Path::new(rel)
-                                .components()
-                                .next()
-                                .map(|c| c.as_os_str().to_string_lossy().to_string())
-                                .unwrap_or_default();
-                            if !folder_name.is_empty() && seen_saves.insert(folder_name) {
-                                imported_saves_count += 1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    imported_mod_hashes.sort();
-    imported_mod_hashes.dedup();
-
-    Ok(ModpackImportResult {
-        name: inspect.name,
-        format: inspect.format,
-        minecraft_version: inspect.minecraft_version,
-        loader: inspect.loader,
-        loader_version: inspect.loader_version,
-        imported_mods_count,
-        imported_configs_count,
-        imported_resourcepacks_count,
-        imported_shaderpacks_count,
-        imported_saves_count,
-        imported_mod_hashes,
     })
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { appState } from '$lib/store.svelte';
-  import { t } from '$lib/i18n.svelte';
+  import { t, issueText } from '$lib/i18n.svelte';
   import { applyProfile } from '$lib/api';
   import type { VirtualizationAction } from '$lib/types';
   import {
@@ -34,42 +34,24 @@
   async function handleToggleAddOnlyNew() {
     const prof = appState.virtualizationProfile || appState.activeProfile;
     if (!prof) return;
-    await appState.openVirtualizationPreview(prof, !appState.virtualizationAddOnlyNew);
+    await appState.openVirtualizationPreview(prof, !appState.virtualizationAddOnlyNew, plan?.mods_dir);
   }
 
   async function handleConfirmApply() {
-    if (!plan || !plan.mods_dir) return;
-
-    const prof = appState.virtualizationProfile || appState.activeProfile;
-    if (!prof) return;
-
-    const instancePath = prof.instance_path || appState.selectedInstance?.path;
-    if (!instancePath) return;
-
-    const libraryDir = appState.userData.settings.library_dir || './mods_library';
+    if (!plan?.can_apply || !appState.deployment || isApplying) return;
 
     isApplying = true;
     try {
-      const res = await applyProfile(
-        instancePath,
-        prof.name,
-        prof.enabled_mod_hashes,
-        libraryDir,
-        null,
-        prof.minecraft_version,
-        prof.loader,
-        appState.virtualizationAddOnlyNew
-      );
-
+      const res = await applyProfile(appState.deployment, plan.revision);
       if (res.success) {
-        appState.showToast(res.message, 'success');
+        appState.showToast(t('profile_applied'), 'success');
         appState.virtualizationModalOpen = false;
         await appState.refreshInstances();
       } else {
         appState.showToast(res.message, 'error');
       }
     } catch (e: any) {
-      appState.showToast(`${t('Application error')}: ${e?.message || e}`, 'error');
+      appState.showToast(issueText(String(e?.message || e)), 'error');
     } finally {
       isApplying = false;
     }
@@ -105,7 +87,7 @@
             <Layers class="w-4 h-4 text-violet-400 shrink-0" />
             <span>{t('Deploy Profile: Virtualization Preview')}</span>
           </h3>
-          <p class="text-[11px] text-zinc-400 mt-0.5 truncate">
+          <p class="text-[11px] text-zinc-400 mt-0.5 break-all whitespace-normal">
             {plan?.profile_name || t('Active Profile')} &rarr; {plan?.mods_dir || plan?.instance_path || ''}
           </p>
         </div>
@@ -146,6 +128,28 @@
             {t('Analyzing filesystem differences...')}
           </div>
         {:else if plan}
+          {#if plan.choices.length > 1}
+            <fieldset class="space-y-2 break-all">
+              <legend class="text-zinc-200 font-semibold">{t('choose_mods_dir')}</legend>
+              {#each plan.choices as path}
+                <label class="flex items-start gap-2 p-2 rounded-lg bg-zinc-900 cursor-pointer">
+                  <input type="radio" name="destination" class="accent-violet-500" checked={path === plan.mods_dir}
+                    disabled={isApplying}
+                    onchange={() => appState.virtualizationProfile &&
+                      appState.openVirtualizationPreview(appState.virtualizationProfile, appState.virtualizationAddOnlyNew, path)} />
+                  <span>{path}</span>
+                </label>
+              {/each}
+            </fieldset>
+          {/if}
+          {#if plan.warnings.length}
+            <details class="rounded-xl border border-amber-500/30 p-3 text-amber-200">
+              <summary class="cursor-pointer">{t('Warnings found: ')} {plan.warnings.length}</summary>
+              {#each plan.warnings as warning}
+                <p class="mt-1 break-all">{issueText(warning)}</p>
+              {/each}
+            </details>
+          {/if}
           <!-- Warnings / Errors -->
           {#if plan.errors.length > 0}
             <div class="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 space-y-1">
@@ -155,7 +159,7 @@
               </div>
               <ul class="list-disc list-inside space-y-0.5 text-[11px] text-amber-200/80">
                 {#each plan.errors as err}
-                  <li>{err}</li>
+                  <li class="break-all">{issueText(err)}</li>
                 {/each}
               </ul>
             </div>

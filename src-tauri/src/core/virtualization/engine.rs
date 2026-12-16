@@ -1,10 +1,12 @@
-use std::collections::{HashMap, HashSet};
-use std::env;
-use std::fs::{self, File};
-use std::io::Read;
-use std::path::{Path, PathBuf};
+pub use super::rollback_guard::ManifestRecord;
+use super::rollback_guard::{create_reference_link, file_hash};
+use super::{destinations, validation};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 use crate::core::scanners::mod_cache::scan_mods_dir_cached;
@@ -20,7 +22,7 @@ pub struct VirtualizationAction {
     pub path: PathBuf,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct VirtualizationPlan {
     pub profile_name: String,
     pub instance_path: PathBuf,
@@ -28,6 +30,13 @@ pub struct VirtualizationPlan {
     pub actions: Vec<VirtualizationAction>,
     pub errors: Vec<String>,
     pub can_apply: bool,
+    pub warnings: Vec<String>,
+    pub choices: Vec<PathBuf>,
+    pub revision: String,
+    #[serde(skip)]
+    pub(super) inventory: std::collections::BTreeMap<String, String>,
+    #[serde(skip)]
+    removals: Vec<ManifestRecord>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -47,13 +56,6 @@ pub struct DeployedModsInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ManifestRecord {
-    pub path: String,
-    pub target: String,
-    pub kind: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RollbackManifest {
     pub id: String,
     pub profile_name: String,
@@ -69,7 +71,9 @@ pub struct RollbackManifest {
 
 pub fn default_backup_dir() -> PathBuf {
     if let Ok(local_appdata) = env::var("LOCALAPPDATA") {
-        PathBuf::from(local_appdata).join("MineOrganizer").join("rollback")
+        PathBuf::from(local_appdata)
+            .join("MineOrganizer")
+            .join("rollback")
     } else if let Ok(home) = env::var("USERPROFILE") {
         PathBuf::from(home).join(".mineorganizer").join("rollback")
     } else {
@@ -83,85 +87,8 @@ pub fn find_mods_dir(
     mc_version: Option<&str>,
     loader: Option<&str>,
 ) -> Option<PathBuf> {
-    let name_lower = instance_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("")
-        .to_lowercase();
-
-    // 1. If it's the root .minecraft, look for isolated versions first
-    if name_lower == ".minecraft" {
-        let versions_dir = instance_path.join("versions");
-        let mut isolated = Vec::new();
-        if versions_dir.is_dir() {
-            if let Ok(entries) = fs::read_dir(&versions_dir) {
-                for entry in entries.filter_map(|e| e.ok()) {
-                    let p = entry.path();
-                    if !p.is_dir() {
-                        continue;
-                    }
-                    let folder_lower = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-                    let has_modded = folder_lower.contains("fabric")
-                        || folder_lower.contains("forge")
-                        || folder_lower.contains("neoforge")
-                        || folder_lower.contains("quilt")
-                        || folder_lower.contains("optifine");
-                    let mods_sub = p.join("mods");
-                    if mods_sub.is_dir() || has_modded {
-                        isolated.push(mods_sub);
-                    }
-                }
-            }
-        }
-
-        if !isolated.is_empty() {
-            let ver = mc_version.unwrap_or("").to_lowercase();
-            let lod = loader.unwrap_or("").to_lowercase();
-            let mut matching = Vec::new();
-
-            for m in &isolated {
-                let parent_name = m.parent().unwrap().file_name().unwrap().to_string_lossy().to_lowercase();
-                let ver_match = ver.is_empty() || parent_name.contains(&ver);
-                let lod_match = lod.is_empty() || parent_name.contains(&lod);
-                if ver_match && lod_match {
-                    matching.push(m.clone());
-                }
-            }
-
-            if matching.len() == 1 {
-                return Some(matching[0].clone());
-            }
-            if isolated.len() == 1 {
-                return Some(isolated[0].clone());
-            }
-            // Ambiguous
-            return None;
-        }
-    }
-
-    // 2. If instance_path is inside versions/<version>
-    if let Some(parent) = instance_path.parent() {
-        if parent.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("versions")).unwrap_or(false) {
-            let name = instance_path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-            if name.contains("fabric") || name.contains("forge") || name.contains("neoforge") || name.contains("quilt") || name.contains("optifine") {
-                return Some(instance_path.join("mods"));
-            }
-        }
-    }
-
-    // 3. Candidates: .minecraft/mods, minecraft/mods, or mods
-    for cand in &[
-        instance_path.join(".minecraft").join("mods"),
-        instance_path.join("minecraft").join("mods"),
-        instance_path.join("mods"),
-    ] {
-        if cand.is_dir() {
-            return Some(cand.clone());
-        }
-    }
-
-    // Fallback: standard instance_path/mods
-    Some(instance_path.join("mods"))
+    let candidates = destinations::choices(instance_path, mc_version, loader).ok()?;
+    destinations::select(&candidates, None).map(|d| d.path.clone())
 }
 
 fn scan_library(library_dir: &Path, cache_path: Option<&Path>) -> Vec<ModFile> {
@@ -182,13 +109,12 @@ pub fn get_deployed_mods_info(
     let mut deployed_filenames = Vec::new();
     let mut deployed_hashes = Vec::new();
 
-    if let Some(ref dir) = mods_dir {
-        if dir.is_dir() {
-            let mods = scan_library(dir, cache_path);
-            for m in mods {
-                deployed_filenames.push(m.file_name);
-                deployed_hashes.push(m.sha256.unwrap_or(m.sha1));
-            }
+    if let Some(ref dir) = mods_dir
+        && dir.is_dir()
+    {
+        for m in scan_library(dir, cache_path) {
+            deployed_filenames.push(m.file_name);
+            deployed_hashes.push(m.sha256.unwrap_or(m.sha1));
         }
     }
 
@@ -231,231 +157,220 @@ pub fn preview_profile_with_options(
     add_only_new: bool,
     cache_path: Option<&Path>,
 ) -> VirtualizationPlan {
-    build_preview_plan(
+    preview_target(
         instance_path,
         profile_name,
         desired_mod_hashes,
         library_dir,
-        mc_version,
-        loader,
-        add_only_new,
-        cache_path,
+        DeployOptions {
+            game: mc_version,
+            loader,
+            add_only_new,
+            cache: cache_path,
+            ..Default::default()
+        },
     )
-    .0
 }
 
-fn build_preview_plan(
-    instance_path: &Path,
-    profile_name: &str,
-    desired_mod_hashes: &[String],
-    library_dir: &Path,
-    mc_version: Option<&str>,
-    loader: Option<&str>,
-    add_only_new: bool,
-    cache_path: Option<&Path>,
-) -> (VirtualizationPlan, Vec<ModFile>) {
-    let mods_dir = find_mods_dir(instance_path, mc_version, loader);
-    let mut actions = Vec::new();
-    let mut errors = Vec::new();
+#[derive(Default, Clone, Copy)]
+pub struct DeployOptions<'a> {
+    pub game: Option<&'a str>,
+    pub loader: Option<&'a str>,
+    pub build: Option<&'a str>,
+    pub add_only_new: bool,
+    pub cache: Option<&'a Path>,
+    pub destination: Option<&'a Path>,
+    pub revision: Option<&'a str>,
+}
 
-    if !instance_path.is_dir() {
-        errors.push(format!("Instance directory not found: {}", instance_path.display()));
-        return (
-            VirtualizationPlan {
-                profile_name: profile_name.to_string(),
-                instance_path: instance_path.to_path_buf(),
-                mods_dir,
-                actions,
-                errors,
-                can_apply: false,
-            },
-            Vec::new(),
-        );
-    }
+pub fn preview_target(
+    instance: &Path,
+    profile: &str,
+    hashes: &[String],
+    library: &Path,
+    options: DeployOptions,
+) -> VirtualizationPlan {
+    prepare(instance, profile, hashes, library, options).0
+}
 
-    let target_mods_dir = match &mods_dir {
-        Some(d) => d.clone(),
-        None => {
-            errors.push("Could not determine this environment's mods folder unambiguously.".to_string());
-            return (
-                VirtualizationPlan {
-                    profile_name: profile_name.to_string(),
-                    instance_path: instance_path.to_path_buf(),
-                    mods_dir: None,
-                    actions,
-                    errors,
-                    can_apply: false,
-                },
-                Vec::new(),
-            );
-        }
+fn prepare(
+    instance: &Path,
+    profile: &str,
+    hashes: &[String],
+    library: &Path,
+    options: DeployOptions,
+) -> (VirtualizationPlan, HashMap<String, ModFile>) {
+    let mut plan = VirtualizationPlan {
+        profile_name: profile.into(),
+        instance_path: instance.into(),
+        ..Default::default()
     };
-
-    let library_mods = scan_library(library_dir, cache_path);
-    let mut by_sha256 = HashMap::new();
-    let mut by_sha1 = HashMap::new();
-    let mut lib_by_name = HashMap::new();
-    for m in &library_mods {
-        if let Some(ref h) = m.sha256 {
-            by_sha256.insert(h.clone(), m.clone());
-        }
-        by_sha1.insert(m.sha1.clone(), m.clone());
-        lib_by_name.insert(m.file_name.to_lowercase(), m.clone());
+    let mut files = HashMap::new();
+    let result = plan_actions(&mut plan, hashes, library, &options, &mut files);
+    if let Err(e) = result {
+        plan.errors.push(e);
     }
+    plan.can_apply = plan.errors.is_empty()
+        && plan
+            .actions
+            .iter()
+            .any(|a| matches!(a.action.as_str(), "Create link" | "Remove link"));
+    let bytes = serde_json::to_vec(&(
+        options.game,
+        options.loader,
+        options.build,
+        options.add_only_new,
+        &plan.mods_dir,
+        &plan.actions,
+        &plan.inventory,
+        &plan.warnings,
+        &plan.removals,
+    ))
+    .unwrap_or_default();
+    plan.revision = hex::encode(Sha256::digest(bytes));
+    (plan, files)
+}
 
-    let mut desired = Vec::new();
-    let mut missing_hashes = Vec::new();
-
-    for h in desired_mod_hashes {
-        if let Some(m) = by_sha256.get(h).or_else(|| by_sha1.get(h)) {
-            desired.push(m.clone());
+fn plan_actions(
+    plan: &mut VirtualizationPlan,
+    hashes: &[String],
+    library: &Path,
+    options: &DeployOptions,
+    files: &mut HashMap<String, ModFile>,
+) -> Result<(), String> {
+    let choices = destinations::choices(&plan.instance_path, options.game, options.loader)?;
+    plan.choices = choices.iter().map(|d| d.path.clone()).collect();
+    let Some(dest) = destinations::select(&choices, options.destination) else {
+        return Err(if choices.len() > 1 && options.destination.is_none() {
+            "choose_mods_dir".into()
         } else {
-            missing_hashes.push(h.clone());
-        }
-    }
-
-    for missing in missing_hashes {
-        let short_hash = if missing.len() > 12 { &missing[..12] } else { &missing };
-        actions.push(VirtualizationAction {
-            filename: short_hash.to_string(),
-            action: "Not in library".to_string(),
-            details: "Mod selected in profile but missing from library".to_string(),
-            path: target_mods_dir.join(short_hash),
+            format!("target_mismatch|{}", plan.instance_path.display())
         });
-        errors.push(format!("Selected mod missing from library: {}", short_hash));
+    };
+    let dir = &dest.path;
+    plan.mods_dir = Some(dir.clone());
+    if !library.is_dir() {
+        return Err(format!("target_missing|{}", library.display()));
     }
-
-    let desired_by_name: HashMap<String, _> = desired
-        .iter()
-        .map(|m| (m.file_name.to_lowercase(), m.clone()))
-        .collect();
-
-    let mut current_by_name = HashSet::new();
-
-    if target_mods_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&target_mods_dir) {
-            for entry in entries.filter_map(|e| e.ok()) {
-                let p = entry.path();
-                let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-                let name_lower = name.to_lowercase();
-                if !name_lower.ends_with(".jar") {
-                    continue;
-                }
-                current_by_name.insert(name_lower.clone());
-
-                let managed_lib_mod = lib_by_name.get(&name_lower);
-                if is_library_link_with_cache(&p, library_dir, managed_lib_mod) {
-                    if let Some(wanted) = desired_by_name.get(&name_lower) {
-                        if file_matches_library_mod(&p, wanted) {
-                            actions.push(VirtualizationAction {
-                                filename: name,
-                                action: "Keep link".to_string(),
-                                details: "Already matches profile".to_string(),
-                                path: p,
-                            });
-                        } else if add_only_new {
-                            actions.push(VirtualizationAction {
-                                filename: name,
-                                action: "Keep link".to_string(),
-                                details: "Existing mod kept in add-only-new mode".to_string(),
-                                path: p,
-                            });
-                        } else {
-                            actions.push(VirtualizationAction {
-                                filename: name,
-                                action: "Remove link".to_string(),
-                                details: "Managed link to a different library mod version".to_string(),
-                                path: p,
-                            });
-                        }
-                    } else if add_only_new {
-                        actions.push(VirtualizationAction {
-                            filename: name,
-                            action: "Keep link".to_string(),
-                            details: "Existing mod kept in add-only-new mode".to_string(),
-                            path: p,
-                        });
-                    } else {
-                        actions.push(VirtualizationAction {
-                            filename: name,
-                            action: "Remove link".to_string(),
-                            details: "Managed link to mod not selected in profile".to_string(),
-                            path: p,
-                        });
-                    }
-                } else if let Some(wanted) = desired_by_name.get(&name_lower) {
-                    if file_matches_library_mod(&p, wanted) {
-                        actions.push(VirtualizationAction {
-                            filename: name,
-                            action: "Keep link".to_string(),
-                            details: "Already matches profile".to_string(),
-                            path: p,
-                        });
-                    } else if add_only_new {
-                        actions.push(VirtualizationAction {
-                            filename: name,
-                            action: "Keep external file".to_string(),
-                            details: "Existing file kept in add-only-new mode".to_string(),
-                            path: p,
-                        });
-                    } else {
-                        actions.push(VirtualizationAction {
-                            filename: name.clone(),
-                            action: "Conflict".to_string(),
-                            details: format!("A regular file already exists; will not overwrite. Expected {}", wanted.file_name),
-                            path: p,
-                        });
-                        errors.push(format!("Name conflict with existing unmanaged file: {}", name));
-                    }
-                } else {
-                    actions.push(VirtualizationAction {
-                        filename: name,
-                        action: "Keep external file".to_string(),
-                        details: "Not managed by MineOrganizer and will not be changed".to_string(),
-                        path: p,
-                    });
-                }
-            }
+    let library = std::path::absolute(library).map_err(|e| e.to_string())?;
+    if dir == &library
+        || same_file::is_same_file(dir, &library).unwrap_or(false)
+        || (fs::symlink_metadata(dir).is_ok() && !dir.is_dir())
+    {
+        return Err(format!("target_mismatch|{}", dir.display()));
+    }
+    let mut by_hash = HashMap::new();
+    for file in scan_library(&library, options.cache) {
+        let key = file.file_name.to_lowercase();
+        if let Some(h) = &file.sha256 {
+            by_hash.insert(h.clone(), key.clone());
+        }
+        by_hash.insert(file.sha1.clone(), key.clone());
+        if files.insert(key.clone(), file).is_some() {
+            return Err(format!("Conflict|{key}"));
         }
     }
-
-    for mod_file in desired {
-        let name_lower = mod_file.file_name.to_lowercase();
-        if !current_by_name.contains(&name_lower) {
-            actions.push(VirtualizationAction {
-                filename: mod_file.file_name.clone(),
-                action: "Create link".to_string(),
-                details: format!("Link to {}", mod_file.path.display()),
-                path: target_mods_dir.join(&mod_file.file_name),
+    let mut needed = HashSet::new();
+    for hash in hashes {
+        if let Some(key) = by_hash.get(hash) {
+            needed.insert(key.clone());
+        } else {
+            let short: String = hash.chars().take(12).collect();
+            plan.errors.push(format!("Not in library|{short}"));
+            plan.actions.push(VirtualizationAction {
+                filename: short,
+                action: "Not in library".into(),
+                details: "Mod selected in profile but missing from library".into(),
+                path: dir.clone(),
             });
         }
     }
-
-    if actions.is_empty() {
-        actions.push(VirtualizationAction {
-            filename: "—".to_string(),
-            action: "No changes".to_string(),
-            details: "Folder already matches the profile".to_string(),
-            path: target_mods_dir.clone(),
+    if dir.is_dir() {
+        for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+            let p = entry.map_err(|e| e.to_string())?.path();
+            let name = p
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            let key = name.to_lowercase();
+            if !key.ends_with(".jar") {
+                continue;
+            }
+            let wanted = needed.contains(&key);
+            let existing = files.get(&key);
+            let same = existing.is_some_and(|m| file_matches_library_mod(&p, m));
+            let managed = if is_symlink(&p) {
+                fs::canonicalize(&p).is_ok_and(|target| {
+                    target.is_file()
+                        && fs::canonicalize(&library).is_ok_and(|lib| target.starts_with(lib))
+                })
+            } else {
+                same
+            };
+            let matches = wanted && same;
+            let (action, details) = if matches {
+                needed.remove(&key);
+                ("Keep link", "Already matches profile")
+            } else if managed && !options.add_only_new {
+                let (kind, target) = detect_library_link_kind(&p, &library);
+                let record = ManifestRecord::capture(&p, &target, &kind)
+                    .map_err(|_| format!("rollback_changed|{name}"))?;
+                plan.removals.push(record);
+                ("Remove link", "Managed link to mod not selected in profile")
+            } else if wanted && !options.add_only_new {
+                needed.remove(&key);
+                plan.errors.push(format!("Conflict|{name}"));
+                ("Conflict", "Conflict")
+            } else {
+                if wanted {
+                    needed.remove(&key);
+                    plan.warnings
+                        .push(format!("Existing file kept in add-only-new mode|{name}"));
+                }
+                if managed {
+                    ("Keep link", "Existing mod kept in add-only-new mode")
+                } else {
+                    (
+                        "Keep external file",
+                        "Not managed by MineOrganizer and will not be changed",
+                    )
+                }
+            };
+            plan.actions.push(VirtualizationAction {
+                filename: name,
+                action: action.into(),
+                details: details.into(),
+                path: p,
+            });
+        }
+    }
+    for key in needed {
+        let file = &files[&key];
+        if !key.ends_with(".jar") {
+            plan.errors.push(format!("Conflict|{}", file.file_name));
+            continue;
+        }
+        plan.actions.push(VirtualizationAction {
+            filename: file.file_name.clone(),
+            action: "Create link".into(),
+            details: format!("Link to {}", file.path.display()),
+            path: dir.join(&file.file_name),
         });
     }
-
-    let can_apply = errors.is_empty()
-        && actions.iter().any(|a| a.action == "Create link" || a.action == "Remove link");
-
-    (
-        VirtualizationPlan {
-            profile_name: profile_name.to_string(),
-            instance_path: instance_path.to_path_buf(),
-            mods_dir: Some(target_mods_dir),
-            actions,
-            errors,
-            can_apply,
-        },
-        library_mods,
-    )
+    plan.actions.sort_by(|a, b| a.filename.cmp(&b.filename));
+    plan.removals.sort_by(|a, b| a.path.cmp(&b.path));
+    if plan.actions.is_empty() {
+        plan.actions.push(VirtualizationAction {
+            filename: "—".into(),
+            action: "No changes".into(),
+            details: "Folder already matches the profile".into(),
+            path: dir.clone(),
+        });
+    }
+    validation::check(plan, options, dest, files);
+    Ok(())
 }
-
 /// Apply a virtualization plan transactionally with automatic rollback on error (full sync mode).
 pub fn apply_profile(
     instance_path: &Path,
@@ -491,187 +406,182 @@ pub fn apply_profile_with_options(
     add_only_new: bool,
     cache_path: Option<&Path>,
 ) -> Result<VirtualizationResult, String> {
-    let (plan, library_mods) = build_preview_plan(
+    apply_target(
         instance_path,
         profile_name,
         desired_mod_hashes,
         library_dir,
-        mc_version,
-        loader,
-        add_only_new,
-        cache_path,
-    );
+        backup_dir,
+        DeployOptions {
+            game: mc_version,
+            loader,
+            add_only_new,
+            cache: cache_path,
+            ..Default::default()
+        },
+    )
+}
 
+static OPERATIONS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub fn apply_target(
+    instance: &Path,
+    profile: &str,
+    hashes: &[String],
+    library: &Path,
+    backup_dir: Option<&Path>,
+    options: DeployOptions,
+) -> Result<VirtualizationResult, String> {
+    let _lock = OPERATIONS.lock().map_err(|e| e.to_string())?;
+    let (plan, files) = prepare(instance, profile, hashes, library, options);
     if !plan.errors.is_empty() {
         return Err(plan.errors.join("\n"));
     }
-
-    let mods_dir = plan.mods_dir.ok_or_else(|| "Target mods directory could not be resolved.".to_string())?;
-
+    if options.revision.is_some_and(|r| r != plan.revision) {
+        return Err("preview_changed".into());
+    }
+    let dir = plan.mods_dir.ok_or("target_mismatch")?;
     if !plan.can_apply {
         return Ok(VirtualizationResult {
             success: true,
-            message: "No changes required; environment is up to date.".to_string(),
+            message: "No changes".into(),
             created_count: 0,
             removed_count: 0,
             manifest_path: None,
         });
     }
-
-    let bdir = backup_dir.map(|p| p.to_path_buf()).unwrap_or_else(default_backup_dir);
-    fs::create_dir_all(&bdir).map_err(|e| format!("Failed to create backup dir: {}", e))?;
-    fs::create_dir_all(&mods_dir).map_err(|e| format!("Failed to create mods dir: {}", e))?;
-
-    let manifest_id = Uuid::new_v4().to_string();
-    let manifest_path = bdir.join(format!("{}.json", manifest_id));
-
+    let bdir = backup_dir
+        .map(Path::to_path_buf)
+        .unwrap_or_else(default_backup_dir);
+    fs::create_dir_all(&bdir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let id = Uuid::new_v4().to_string();
+    let path = bdir.join(format!("{id}.json"));
     let mut manifest = RollbackManifest {
-        id: manifest_id,
-        profile_name: profile_name.to_string(),
-        instance_path: instance_path.to_string_lossy().to_string(),
-        mods_dir: mods_dir.to_string_lossy().to_string(),
-        created_links: Vec::new(),
-        removed_links: Vec::new(),
+        id,
+        profile_name: profile.into(),
+        instance_path: instance.to_string_lossy().into(),
+        mods_dir: dir.to_string_lossy().into(),
+        created_links: vec![],
+        removed_links: vec![],
         completed: false,
         rolled_back: false,
-        rollback_errors: Vec::new(),
+        rollback_errors: vec![],
     };
-
-    write_manifest(&manifest_path, &manifest)?;
-
+    write_manifest(&path, &manifest)?;
     let mut guard = RollbackGuard::new();
-
-    let mut lib_by_name = HashMap::new();
-    for m in library_mods {
-        lib_by_name.insert(m.file_name.to_lowercase(), m);
-    }
-
-    // 1. Process removals
-    let remove_actions: Vec<_> = plan.actions.iter().filter(|a| a.action == "Remove link").collect();
-    for action in remove_actions {
-        let managed_lib_mod = lib_by_name.get(&action.filename.to_lowercase());
-        if !is_library_link_with_cache(&action.path, library_dir, managed_lib_mod) {
-            return Err(format!("File link changed unexpectedly before execution: {}", action.path.display()));
+    let result = (|| -> Result<(), String> {
+        for rec in plan.removals {
+            manifest.removed_links.push(rec.clone());
+            write_manifest(&path, &manifest)?;
+            rec.remove_owned()
+                .map_err(|_| format!("rollback_changed|{}", rec.path))?;
+            guard.removed_links.push(rec);
         }
-
-        let (kind, target) = detect_library_link_kind(&action.path, library_dir);
-
-        manifest.removed_links.push(ManifestRecord {
-            path: action.path.to_string_lossy().to_string(),
-            target: target.to_string_lossy().to_string(),
-            kind: kind.clone(),
-        });
-        write_manifest(&manifest_path, &manifest)?;
-
-        guard.record_remove(action.path.clone(), target, kind);
-
-        fs::remove_file(&action.path).map_err(|e| format!("Failed to remove link {}: {}", action.path.display(), e))?;
-    }
-
-    // 2. Process creations
-    let create_actions: Vec<_> = plan.actions.iter().filter(|a| a.action == "Create link").collect();
-    for action in create_actions {
-        let destination = &action.path;
-        if destination.exists() || is_symlink(destination) {
-            return Err(format!("Destination path already exists: {}", destination.display()));
+        for action in plan.actions.iter().filter(|a| a.action == "Create link") {
+            let source = &files[&action.filename.to_lowercase()].path;
+            let expected = &plan.inventory[&action.filename];
+            if &file_hash(source).map_err(|e| e.to_string())? != expected {
+                return Err("preview_changed".into());
+            }
+            let kind = create_reference_link(source, &action.path)
+                .map_err(|e| format!("{} · {e}", action.filename))?;
+            let record = ManifestRecord::capture(&action.path, source, kind)
+                .map_err(|_| format!("rollback_changed|{}", action.path.display()))?;
+            guard.created_links.push(record.clone());
+            if record.sha256.as_ref() != Some(expected) {
+                return Err("preview_changed".into());
+            }
+            manifest.created_links.push(record);
+            write_manifest(&path, &manifest)?;
         }
-
-        let mod_file = lib_by_name
-            .get(&action.filename.to_lowercase())
-            .ok_or_else(|| format!("Mod file not found in library: {}", action.filename))?;
-
-        let kind = create_reference_link(&mod_file.path, destination)
-            .map_err(|e| format!("Failed to create link for {}: {}", action.filename, e))?;
-
-        manifest.created_links.push(ManifestRecord {
-            path: destination.to_string_lossy().to_string(),
-            target: mod_file.path.to_string_lossy().to_string(),
-            kind: kind.clone(),
-        });
-        write_manifest(&manifest_path, &manifest)?;
-
-        guard.record_create(destination.clone(), mod_file.path.clone(), kind);
+        manifest.completed = true;
+        write_manifest(&path, &manifest)
+    })();
+    if let Err(mut err) = result {
+        manifest.completed = false;
+        manifest.rollback_errors = guard.execute_rollback();
+        manifest.rolled_back = manifest.rollback_errors.is_empty();
+        manifest.created_links = std::mem::take(&mut guard.created_links);
+        manifest.removed_links = std::mem::take(&mut guard.removed_links);
+        for problem in &manifest.rollback_errors {
+            err.push('\n');
+            err.push_str(problem);
+        }
+        if let Err(e) = write_manifest(&path, &manifest) {
+            err.push('\n');
+            err.push_str(&e);
+        }
+        return Err(err);
     }
-
-    // Transaction committed successfully
-    let created_count = manifest.created_links.len();
-    let removed_count = manifest.removed_links.len();
-
     guard.commit();
-
-    manifest.completed = true;
-    write_manifest(&manifest_path, &manifest)?;
-
     Ok(VirtualizationResult {
         success: true,
-        message: format!(
-            "Profile applied successfully. Created {} link(s), removed {} link(s).",
-            created_count, removed_count
-        ),
-        created_count,
-        removed_count,
-        manifest_path: Some(manifest_path),
+        message: "Profile applied successfully".into(),
+        created_count: manifest.created_links.len(),
+        removed_count: manifest.removed_links.len(),
+        manifest_path: Some(path),
     })
 }
 
-/// Undo the most recent successful virtualization operation.
 pub fn rollback_last(
     backup_dir: Option<&Path>,
     _library_dir: Option<&Path>,
 ) -> Result<String, String> {
-    let bdir = backup_dir.map(|p| p.to_path_buf()).unwrap_or_else(default_backup_dir);
-    if !bdir.is_dir() {
-        return Err("No saved operations are available for rollback.".to_string());
-    }
-
-    let mut manifests: Vec<(std::time::SystemTime, PathBuf, RollbackManifest)> = Vec::new();
-    if let Ok(entries) = fs::read_dir(&bdir) {
-        for entry in entries.filter_map(|e| e.ok()) {
-            let p = entry.path();
-            if p.extension().map(|ext| ext.eq_ignore_ascii_case("json")).unwrap_or(false) {
-                if let Ok(content) = fs::read_to_string(&p) {
-                    if let Ok(man) = serde_json::from_str::<RollbackManifest>(&content) {
-                        if man.completed && !man.rolled_back {
-                            let mtime = entry.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-                            manifests.push((mtime, p, man));
-                        }
-                    }
-                }
+    let _lock = OPERATIONS.lock().map_err(|e| e.to_string())?;
+    let dir = backup_dir
+        .map(Path::to_path_buf)
+        .unwrap_or_else(default_backup_dir);
+    let mut operations = Vec::new();
+    if dir.is_dir() {
+        for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+            if path
+                .extension()
+                .is_none_or(|v| !v.eq_ignore_ascii_case("json"))
+            {
+                continue;
+            }
+            let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+            let m: RollbackManifest =
+                serde_json::from_slice(&bytes).map_err(|e| format!("{} · {e}", path.display()))?;
+            if !m.rolled_back
+                && (m.completed || !m.created_links.is_empty() || !m.removed_links.is_empty())
+            {
+                let modified = entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .map_err(|e| e.to_string())?;
+                operations.push((modified, path, m));
             }
         }
     }
-
-    if manifests.is_empty() {
-        return Err("No applied operations are available for rollback.".to_string());
+    let (_, path, mut manifest) = operations
+        .into_iter()
+        .max_by_key(|(time, _, _)| *time)
+        .ok_or("No applied operations are available for rollback.")?;
+    for rec in manifest.created_links.iter().chain(&manifest.removed_links) {
+        if Path::new(&rec.path).parent() != Some(Path::new(&manifest.mods_dir)) {
+            return Err(format!("rollback_changed|{}", rec.path));
+        }
     }
-
-    manifests.sort_by_key(|(mtime, _, _)| *mtime);
-    let (_, manifest_path, mut manifest) = manifests.pop().unwrap();
-
     let mut guard = RollbackGuard::new();
-    for rec in &manifest.created_links {
-        guard.record_create(PathBuf::from(&rec.path), PathBuf::from(&rec.target), rec.kind.clone());
+    guard.created_links = std::mem::take(&mut manifest.created_links);
+    guard.removed_links = std::mem::take(&mut manifest.removed_links);
+    manifest.rollback_errors = guard.execute_rollback();
+    manifest.created_links = std::mem::take(&mut guard.created_links);
+    manifest.removed_links = std::mem::take(&mut guard.removed_links);
+    manifest.rolled_back = manifest.rollback_errors.is_empty();
+    write_manifest(&path, &manifest)?;
+    if !manifest.rolled_back {
+        return Err(manifest.rollback_errors.join("\n"));
     }
-    for rec in &manifest.removed_links {
-        guard.record_remove(PathBuf::from(&rec.path), PathBuf::from(&rec.target), rec.kind.clone());
-    }
-
-    let errors = guard.execute_rollback();
-    manifest.rolled_back = errors.is_empty();
-    manifest.rollback_errors = errors.clone();
-    let _ = write_manifest(&manifest_path, &manifest);
-
-    if !errors.is_empty() {
-        return Err(format!("Rollback was not fully completed:\n{}", errors.join("\n")));
-    }
-
-    Ok(format!("The last operation was undone for profile \"{}\".", manifest.profile_name))
+    Ok(format!(
+        "The last operation was undone for profile \"{}\".",
+        manifest.profile_name
+    ))
 }
-
-// ----------------------------------------------------------------------------
-// Helpers
-// ----------------------------------------------------------------------------
-
 fn is_symlink(path: &Path) -> bool {
     fs::symlink_metadata(path)
         .map(|m| m.file_type().is_symlink())
@@ -685,7 +595,8 @@ fn detect_library_link_kind(path: &Path, library_dir: &Path) -> (String, PathBuf
         return ("symlink".to_string(), target);
     }
 
-    if fallback_target.is_file() && same_file::is_same_file(path, &fallback_target).unwrap_or(false) {
+    if fallback_target.is_file() && same_file::is_same_file(path, &fallback_target).unwrap_or(false)
+    {
         return ("hardlink".to_string(), fallback_target);
     }
 
@@ -695,7 +606,8 @@ fn detect_library_link_kind(path: &Path, library_dir: &Path) -> (String, PathBuf
 fn file_matches_library_mod(path: &Path, wanted: &ModFile) -> bool {
     if is_symlink(path) {
         let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let wanted_resolved = fs::canonicalize(&wanted.path).unwrap_or_else(|_| wanted.path.clone());
+        let wanted_resolved =
+            fs::canonicalize(&wanted.path).unwrap_or_else(|_| wanted.path.clone());
         return resolved == wanted_resolved;
     }
 
@@ -703,95 +615,18 @@ fn file_matches_library_mod(path: &Path, wanted: &ModFile) -> bool {
         return true;
     }
 
-    if let Ok(meta) = path.metadata() {
-        if meta.len() == wanted.size {
-            if let (Ok(p_sha256), Some(wanted_sha256)) = (compute_file_sha256(path), wanted.sha256.as_ref()) {
-                return &p_sha256 == wanted_sha256;
-            }
-        }
-    }
-
-    false
-}
-
-fn is_library_link_with_cache(
-    path: &Path,
-    library_dir: &Path,
-    cached_lib_mod: Option<&ModFile>,
-) -> bool {
-    if !path.exists() && !is_symlink(path) {
-        return false;
-    }
-
-    if is_symlink(path) {
-        if let Ok(canonical) = fs::canonicalize(path) {
-            if let Ok(lib_canonical) = fs::canonicalize(library_dir) {
-                return canonical.starts_with(&lib_canonical) && canonical.is_file();
-            }
-        }
-        return false;
-    }
-
-    if let Some(lib_mod) = cached_lib_mod {
-        return file_matches_library_mod(path, lib_mod);
-    }
-
-    let candidate = library_dir.join(path.file_name().unwrap_or_default());
-    if candidate.is_file() {
-        if same_file::is_same_file(path, &candidate).unwrap_or(false) {
-            return true;
-        }
-        if let (Ok(m1), Ok(m2)) = (path.metadata(), candidate.metadata()) {
-            if m1.len() == m2.len() {
-                if let (Ok(h1), Ok(h2)) = (compute_file_sha256(path), compute_file_sha256(&candidate)) {
-                    return h1 == h2;
-                }
-            }
-        }
-    }
-
-    false
-}
-
-fn compute_file_sha256(path: &Path) -> std::io::Result<String> {
-    let mut file = File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; 32 * 1024];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hex::encode(hasher.finalize()))
-}
-
-fn create_reference_link(source: &Path, destination: &Path) -> std::io::Result<String> {
-    #[cfg(windows)]
-    {
-        if std::os::windows::fs::symlink_file(source, destination).is_ok() {
-            return Ok("symlink".to_string());
-        }
-    }
-    #[cfg(unix)]
-    {
-        if std::os::unix::fs::symlink(source, destination).is_ok() {
-            return Ok("symlink".to_string());
-        }
-    }
-
-    if fs::hard_link(source, destination).is_ok() {
-        return Ok("hardlink".to_string());
-    }
-
-    fs::copy(source, destination).map(|_| "copy".to_string())
+    path.metadata().is_ok_and(|m| m.len() == wanted.size)
+        && wanted
+            .sha256
+            .as_ref()
+            .is_some_and(|h| file_hash(path).is_ok_and(|hash| &hash == h))
 }
 
 fn write_manifest(path: &Path, manifest: &RollbackManifest) -> Result<(), String> {
-    let tmp = path.with_extension("tmp");
-    let json = serde_json::to_string_pretty(manifest).map_err(|e| e.to_string())?;
-    fs::write(&tmp, json).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| e.to_string())?;
+    let mut tmp =
+        tempfile::NamedTempFile::new_in(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    serde_json::to_writer_pretty(&mut tmp, manifest).map_err(|e| e.to_string())?;
+    tmp.as_file().sync_all().map_err(|e| e.to_string())?;
+    tmp.persist(path).map_err(|e| e.to_string())?;
     Ok(())
 }

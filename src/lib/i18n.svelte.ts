@@ -74,3 +74,10 @@ class I18nState {
 
 export const i18n = new I18nState();
 export const t = (key: string, params?: Record<string, string | number>) => i18n.t(key, params);
+
+export function issueText(message: string) {
+  return message.split('\n').map(line => {
+    const [key, ...details] = line.split('|');
+    return [t(key), ...details].join(' · ');
+  }).join('\n');
+}

@@ -688,6 +688,10 @@ fn official_profile(path: &Path) -> Option<Detected> {
 }
 
 pub fn metadata_for_environment(path: &Path) -> (String, String, String, String) {
+    environment_metadata(path,true)
+}
+
+pub(crate) fn environment_metadata(path: &Path, nested:bool) -> (String, String, String, String) {
     if let Some(cf) = parse_curseforge_metadata(path) {
         return cf;
     }
@@ -725,7 +729,7 @@ pub fn metadata_for_environment(path: &Path) -> (String, String, String, String)
         .find(|d| !d.1.is_empty() && d.1 != "Vanilla")
         .cloned();
     detected.retain(|d| !d.0.is_empty());
-    if detected.is_empty()
+    if nested && detected.is_empty()
         && let Ok(entries) = fs::read_dir(path.join("versions"))
     {
         for entry in entries.flatten() {
