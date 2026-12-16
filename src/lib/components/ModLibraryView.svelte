@@ -178,6 +178,24 @@
     if (appState.selectedMcVersion === 'all' && appState.selectedLoader === 'all') return appState.filteredMods;
     return appState.filteredMods.filter(mod => report(mod)?.filter_match ?? appState.includeUnknown);
   });
+  const pageSize = 100;
+  let page = $state(0);
+  let table = $state<HTMLDivElement>();
+  const lastPage = $derived(Math.max(0, Math.ceil(visibleMods.length / pageSize) - 1));
+  const currentPage = $derived(Math.min(page, lastPage));
+  const pageMods = $derived(visibleMods.slice(currentPage * pageSize, (currentPage + 1) * pageSize));
+  const filtered = $derived(appState.selectedMcVersion !== 'all' || appState.selectedLoader !== 'all');
+  const checking = $derived(filtered && report.checking());
+
+  $effect(() => {
+    // Reset when the result set changes, including after a new library scan.
+    if (visibleMods) page = 0;
+  });
+
+  function changePage(next: number) {
+    page = next;
+    table?.scrollTo(0, 0);
+  }
 </script>
 
 <div
@@ -295,9 +313,20 @@
     </div>
   </div>
 
+  {#if lastPage > 0 && !checking}
+    <div class="flex items-center justify-end gap-3 px-5 py-2 text-xs">
+      <button onclick={() => changePage(currentPage - 1)} disabled={currentPage === 0}
+        class="rounded bg-zinc-800 px-3 py-1 disabled:opacity-40">{t('Previous page')}</button>
+      <span>{currentPage + 1} / {lastPage + 1}</span>
+      <button onclick={() => changePage(currentPage + 1)} disabled={currentPage === lastPage}
+        class="rounded bg-zinc-800 px-3 py-1 disabled:opacity-40">{t('Next page')}</button>
+    </div>
+  {/if}
   <!-- Table Container -->
-  <div class="flex-1 overflow-auto">
-    {#if visibleMods.length === 0}
+  <div class="flex-1 overflow-auto" bind:this={table} aria-busy={checking}>
+    {#if checking}
+      <p role="status" class="p-6 text-sm text-zinc-400">{t('Checking...')}</p>
+    {:else if visibleMods.length === 0}
       <div class="h-full flex flex-col items-center justify-center text-center p-8 text-zinc-400">
         <FileBox class="w-12 h-12 text-zinc-600 mb-3" />
         <h3 class="text-sm font-semibold text-zinc-300 mb-1">{t('No mods found')}</h3>
@@ -335,7 +364,7 @@
           </tr>
         </thead>
         <tbody class="divide-y divide-[#27272a]/40 text-zinc-300">
-          {#each visibleMods as mod}
+          {#each pageMods as mod (mod.path)}
             {@const isActive = appState.isModActiveInProfile(mod)}
             {@const isSelected = appState.selectedMod?.file_name === mod.file_name}
 

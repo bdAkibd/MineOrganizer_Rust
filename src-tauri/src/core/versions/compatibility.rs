@@ -1,5 +1,5 @@
 //! One evaluator for the profile badge and the independent library filters.
-use super::{matches, version_matches};
+use super::{matches, matches_untyped_requirement};
 use crate::core::network::publications::Publication;
 use crate::models::mod_file::{DependencyTarget, ModMetadata, VersionRule};
 use serde::{Deserialize, Serialize};
@@ -131,9 +131,11 @@ fn loader_match(item: &Candidate, loader: &str) -> Option<bool> {
 fn game(item: &Candidate, m: &ModMetadata, version: &str) -> Report {
     let local = match &m.mc_rule {
         Some(rule) => matches(version, rule),
-        None if !m.mc_versions.is_empty() => {
-            Some(m.mc_versions.iter().any(|r| version_matches(version, r)))
-        }
+        None if !m.mc_versions.is_empty() => Some(
+            m.mc_versions
+                .iter()
+                .any(|r| matches_untyped_requirement(version, r)),
+        ),
         _ => None,
     };
     let explicit = local.filter(|_| !m.inferred_mc && !m.filename_only);
@@ -333,7 +335,7 @@ impl Providers {
                 } else if let Some(rule) = &d.rule {
                     matches(v, rule)
                 } else {
-                    Some(version_matches(v, wanted))
+                    Some(matches_untyped_requirement(v, wanted))
                 }
             };
             let actual: Vec<&str> = match d.target {
@@ -444,12 +446,15 @@ pub fn evaluate(items: &[Candidate], ctx: &Context) -> Vec<Report> {
             }
         }
     }
+    let version = target(&ctx.version);
+    let loader = target(&ctx.loader);
     let filter = target(&ctx.filter_version);
     let filter_loader = target(&ctx.filter_loader);
     items
         .iter()
         .map(|item| {
-            let mut report = base(item, target(&ctx.version), target(&ctx.loader));
+            let mut report = base(item, version, loader);
+            let base_status = report.status;
             if ctx.selected.is_some()
                 && !matches!(report.status, Incompatible | WrongLoader | Damaged | Plugin)
                 && let Some(mut problem) = providers.problem(item, ctx)
@@ -460,7 +465,11 @@ pub fn evaluate(items: &[Candidate], ctx: &Context) -> Vec<Report> {
             report.filter_match = match (filter, filter_loader) {
                 (None, None) => Some(true),
                 (None, Some(l)) => loader_match(item, l),
-                _ => match base(item, filter, filter_loader).status {
+                _ => match if (filter, filter_loader) == (version, loader) {
+                    base_status
+                } else {
+                    base(item, filter, filter_loader).status
+                } {
                     Likely | Supported => Some(true),
                     Unknown => None,
                     _ => Some(false),
@@ -469,44 +478,4 @@ pub fn evaluate(items: &[Candidate], ctx: &Context) -> Vec<Report> {
             report
         })
         .collect()
-}
-
-// Original Rust callers use an ID-only dependency inventory.
-pub fn legacy(
-    metadata: &ModMetadata,
-    version: &str,
-    loader: &str,
-    available: Option<&HashSet<String>>,
-) -> (String, String) {
-    let item = Candidate {
-        metadata: metadata.clone(),
-        ..Default::default()
-    };
-    let mut report = base(&item, Some(version), Some(loader));
-    if let Some(ids) = available
-        && matches!(report.status, Likely | Supported)
-    {
-        let mut providers = Providers::default();
-        for id in ids {
-            providers.ids.insert(id.to_lowercase(), vec![String::new()]);
-        }
-        if let Some(problem) = providers.problem(
-            &item,
-            &Context {
-                loader: Some(loader.into()),
-                version: Some(version.into()),
-                ..Default::default()
-            },
-        ) {
-            report = problem;
-        }
-    }
-    let label = match report.status {
-        Likely | Supported => "Likely compatible",
-        Plugin => "Server plugin",
-        Unknown | Damaged => "Unknown",
-        Missing => "Missing dependencies",
-        _ => "Incompatible",
-    };
-    (label.into(), format!("{} {}", report.reason, report.detail))
 }

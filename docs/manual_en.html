@@ -130,7 +130,8 @@
   </ul>
 
   <h2>Performance &amp; Caching</h2>
-  <p>MineOrganizer includes a disk-persistent hash and metadata cache. File hashes and mod properties are cached after initial inspection, allowing subsequent launches and library scans with thousands of mods to complete in milliseconds without re-reading JAR archives from disk.</p>
+  <p>The Minecraft catalog refreshes automatically and can also be refreshed from Settings. The last valid list is available offline. The library reuses JAR hashes when filtering and shows 100 mods per page. Enable Include unknown to show mods whose compatibility could not be determined.</p>
+  <p>MineOrganizer keeps user_data.json.bak for profiles and settings. If recovery is needed, the app shows a notice and saves any damaged original separately.</p>
 
   <h2>Troubleshooting</h2>
   <ul>

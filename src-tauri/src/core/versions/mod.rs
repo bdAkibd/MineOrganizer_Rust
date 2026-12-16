@@ -193,8 +193,8 @@ pub fn matches(value: &str, rule: &VersionRule) -> Option<bool> {
     }
 }
 
-// Compatibility entry point for older callers without loader information.
-pub fn version_matches(version: &str, range: &str) -> bool {
+// Old metadata can contain a range string without its loader syntax.
+fn matches_untyped_requirement(version: &str, range: &str) -> bool {
     let range = range.trim();
     if range.starts_with(['[', '(']) {
         return maven(version.trim(), range) == Some(true);
@@ -236,7 +236,7 @@ mod tests {
             ("1.21", "<=1.21", true),
             ("1.20.2", "=1.20.1", false),
         ] {
-            assert_eq!(version_matches(v, r), expected, "{v} vs {r}");
+            assert_eq!(matches_untyped_requirement(v, r), expected, "{v} vs {r}");
             let rule = if r.starts_with(['[', '(']) {
                 VersionRule::Maven(r.into())
             } else {

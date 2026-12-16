@@ -67,6 +67,14 @@ Navigate to **Profiles** and click **New Profile**:
 - Link it to your target game instance.
 - Click **Mods** (or right-click the profile card) to choose which mods, resource packs, and shaders to enable.
 
+#### Minecraft versions and compatibility
+
+Minecraft releases appear in the shared selectors after the catalog refreshes. Use **Settings → Refresh list** to refresh on demand. The last valid catalog is available offline, with a bundled list for a first launch. Changing the library filter reuses the loaded JAR metadata and hashes. The library displays 100 mods per page.
+
+Mod compatibility uses the declared loader and Minecraft requirements, plus exact-file publication metadata when Modrinth lookup is enabled. Enable **Include unknown** to see entries with insufficient evidence.
+
+MineOrganizer keeps `user_data.json.bak` next to the profile and settings file. If it restores a backup, it shows a notice and saves any damaged original separately.
+
 ### 4. Deploy to Game
 Click **Deploy** on the profile card (or click **Deploy to Game** in the top bar):
 - Review the planned filesystem links in the virtualization preview.
@@ -97,6 +105,9 @@ npm run tauri dev
 ```bash
 # Run unit and integration tests
 cargo test --manifest-path src-tauri/Cargo.toml
+
+# Run offline frontend regression tests (Node.js 22.18+)
+node --test tests/*.test.mjs
 
 # Validate frontend types
 npm run check

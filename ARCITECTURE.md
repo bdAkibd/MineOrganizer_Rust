@@ -22,7 +22,7 @@
   - `user_data.rs` — `AppSettings`, `UserDataStore`.
 - `core/` — бизнес-логика (полностью изолирована от Tauri):
   - `scanners/launchers.rs` — поиск и разбор окружений Prism Launcher (`instance.cfg`, `mmc-pack.json`), `.minecraft`, TLauncher, Legacy Launcher, CurseForge (`manifest.json`), а также пользовательских папок.
-  - `scanners/mod_parser.rs` — параллельное сканирование `.jar` через `rayon` (`scan_mods_dir_parallel`), вычисление SHA-1 и SHA-256 (`parse_mod_jar`), извлечение метаданных (`plugin.yml`, `fabric.mod.json`, `quilt.mod.json`, `META-INF/neoforge.mods.toml`, `META-INF/mods.toml`, `mcmod.info`), извлечение base64-иконок и проверка совместимости (`check_mod_compatibility`, `version_matches`).
+  - `scanners/mod_parser.rs` — параллельное сканирование `.jar` через `rayon` (`scan_mods_dir_parallel`), вычисление SHA-1 и SHA-256 (`parse_mod_jar`), извлечение метаданных (`plugin.yml`, `fabric.mod.json`, `quilt.mod.json`, `META-INF/neoforge.mods.toml`, `META-INF/mods.toml`, `mcmod.info`), извлечение base64-иконок.
   - `virtualization/engine.rs` — разрешение целевой папки `mods/` (`find_mods_dir`), предпросмотр плана (`preview_profile`), транзакционное применение (`apply_profile`), откат (`rollback_last`), создание ссылок (`create_reference_link`: symlink → hardlink → copy) и атомарная запись JSON-манифестов (`RollbackManifest`).
   - `virtualization/rollback_guard.rs` — RAII-гард `RollbackGuard` для автоматического отката созданных и удаленных ссылок при сбое во время `apply_profile` и для исполнения отката в `rollback_last`.
   - `network/modrinth.rs` — асинхронный клиент Modrinth API v2 на `reqwest` (`search_modrinth`, `get_project_versions`, `check_mod_updates`, `download_file`).
@@ -40,7 +40,7 @@
 - `lib/api.ts` — типизированные вызовы `invoke()` для всех команд Tauri.
 - `lib/store.svelte.ts` — синглтон `appState` (`AppState`) на рунах Svelte 5: активная вкладка, список окружений, моды библиотеки, `userData`, активный профиль, фильтры библиотеки, состояние модалки виртуализации и toast-уведомлений.
 - `lib/i18n.svelte.ts` (и реэкспорт `lib/i18n.ts`) + `src/locales/*.json` — реактивная локализация `t(key, params)` на базе `locales.json` (11 языков: `en`, `ru`, `de`, `es`, `fr`, `uk`, `it`, `zh_CN`, `zh_TW`, `ja`, `pt`).
-- `lib/minecraftVersions.ts` — предгенерированный справочник `MINECRAFT_VERSIONS` (версии от `26.3` до ранних альфа/классических с разделением на `release`, `beta`, `alpha`, `snapshot`).
+- `lib/minecraftVersions.ts` — встроенный список для запуска офлайн и выбор стабильного релиза для Modrinth. Селекторы читают единый каталог из хранилища Svelte.
 - `lib/contextMenu.svelte.ts` — менеджер контекстного меню.
 - `lib/components/`:
   - `NavigationRail.svelte`, `TopBar.svelte`, `ToastContainer.svelte`, `ContextMenu.svelte` — каркас интерфейса.
@@ -110,44 +110,24 @@
   - `search_modrinth_cmd`, `get_project_versions_cmd`, `download_modrinth_file_cmd`, `check_mod_updates_cmd`.
 - UI:
   - `src/lib/components/ModrinthView.svelte` — поиск, фильтры (`loaderFilter`, `versionFilter`), пагинация, быстрая установка (`handleQuickDownload`) и drawer версий (`handleOpenVersions`).
-  - `src/lib/components/MinecraftVersionSelect.svelte` + `src/lib/minecraftVersions.ts` — выбор версии Minecraft (версия `"26.3"` уже присутствует первой в `MINECRAFT_VERSIONS`).
+  - `src/lib/components/MinecraftVersionSelect.svelte` — общий селектор для библиотеки, профилей и Modrinth. При обновлении списка текущий выбор и сохранённые профили остаются прежними.
+  - `core/network/minecraft_versions.rs` — Modrinth с резервным источником Mojang, встроенный список для офлайн-запуска и атомарно обновляемый `minecraft_versions.json`. При ошибке используется последний пригодный список. Автоматическое обновление пропускает кэш моложе 12 часов.
+  - `core/network/publications.rs` — пакетный поиск по SHA-1, кэш совпадений и отсутствующих публикаций, пауза при ограничении запросов.
   - `src/lib/components/ModDetailDrawer.svelte` — проверка обновлений для выбранного мода (`handleCheckUpdate`).
 
 ### 3.3 Библиотека модов, профили и хранение
 
-- `src-tauri/src/core/scanners/mod_parser.rs` — `parse_mod_jar`, `scan_mods_dir_parallel`, `check_mod_compatibility`.
-- `src-tauri/src/core/storage/user_data_service.rs` — `load_user_data`, `save_user_data`, `save_profile`, `delete_profile`, `set_mod_tags`, `save_settings`.
+- `core/scanners/mod_parser.rs` — извлечение из JAR версии мода, требований Minecraft, загрузчиков и зависимостей.
+- `core/versions/compatibility.rs` — общий расчёт для библиотеки, профиля и предварительного просмотра развёртывания. Учитывает ручные версии, требования Fabric, Quilt и Maven, публикации по точному хешу и зависимости. Статус профиля и совпадение с фильтром вычисляются отдельно.
+- `core/scanners/mod_cache.rs` — дисковый кэш метаданных и хешей по пути, размеру и времени изменения. Смена фильтра работает с библиотекой в памяти. При изменении схемы `MOD_CACHE_VERSION` инвалидирует старые записи.
+- `core/storage/user_data_service.rs` — чтение и восстановление профилей через `open_user_data`, изменение через `edit_user_data` с блокировкой и проверкой ревизии.
 - `src/lib/store.svelte.ts` — `appState` (хранение `libraryMods`, `userData`, `activeProfile`, фильтров библиотеки).
 
 ---
 
-## 4. Аудит архитектуры и известные проблемы
+## 4. Проверка производительности
 
-Ниже перечислены фактические дефекты и архитектурные пробелы, выявленные в текущей кодовой базе `MineOrganizer_Rust`:
-
-1. **Ложное срабатывание `"Remove link"` для hardlink и идентичных копий в `preview_profile()` (`engine.rs`)**:
-   - В `src-tauri/src/core/virtualization/engine.rs` `is_library_link(&p, library_dir)` корректно распознает hardlink и копию с совпадающим SHA-256 как библиотечный файл.
-   - Однако сразу после этого в ветке `if is_library_link(&p, library_dir)` сравнивается `fs::canonicalize(&p) == fs::canonicalize(&wanted.path)`. Для hardlink и копии канонический путь в `mods/` отличается от пути в `library_dir/`, поэтому условие всегда ложно и файл ошибочно помечается как `"Remove link"` (`"Managed link to a different library mod version"`).
-   - Отсутствует режим инкрементального добавления только новых модов (`add_only_new`) без удаления уже присутствующих модов/ссылок в `mods/` и без визуального разделения в UI (`ProfileModSelectorModal.svelte` / `VirtualizationModal.svelte`) между уже развернутыми и новыми модами.
-
-2. **Неточная запись `kind` в rollback-манифестах при удалении ссылок (`engine.rs`)**:
-   - В `src-tauri/src/core/virtualization/engine.rs` при обработке `remove_actions` в `apply_profile()` поле `kind` вычисляется как `if is_symlink(&action.path) { "symlink" } else { "hardlink" }`. Копия (`"copy"`) не распознается и записывается как `"hardlink"`.
-   - При наличии файла в `mods/`, не являющегося symlink, при восстановлении через `RollbackGuard` стоит точно различать hardlink (один и тот же файл / file ID) и copy.
-
-3. **Отсутствие кэширования метаданных модов и синхронные блокирующие Tauri-команды**:
-   - В проекте отсутствует дисковый кэш (аналог `ModCache`): `scan_mods_dir_parallel()` при каждом вызове `scan_library_mods`, `preview_profile_cmd`, `apply_profile_cmd` и `export_modpack_cmd` заново открывает каждый `.jar`, считает SHA-1/SHA-256 и извлекает иконки в base64.
-   - Команды `scan_library_mods`, `preview_profile_cmd`, `apply_profile_cmd`, `scan_all_instances`, `export_modpack_cmd` объявлены как синхронные `#[command] pub fn ...` без `async` / `tokio::task::spawn_blocking`.
-
-4. **Поведение `ModrinthView.svelte` при смене вкладок, дефолтная версия и сетевые ошибки**:
-   - В `src/routes/+page.svelte` `ModrinthView` монтируется внутри `{:else if appState.activeTab === 'modrinth'}` и полностью уничтожается при переходе на другую вкладку. Вся его локальная state-логика (`query`, `loaderFilter`, `versionFilter = '1.20.1'`, `searchResults`, `totalHits`, `currentPage`) сбрасывается, а `$effect` при возврате заново запускает поиск с дефолтной версией `'1.20.1'`.
-   - В `ModrinthView.svelte` отсутствует проверка подключения / единое offline-состояние с кнопкой «Повторить»: при сетевой ошибке показывается toast и пустой экран `"No results found"` (`searchResults.length === 0 && !isSearching`), а в `create_client()` (`core/network/modrinth.rs`) не задан явный timeout.
-   - В разметке `ModrinthView.svelte` (в конце файла) **дважды продублирован** блок drawer'а версий `<!-- Drawer: Versions for Selected Project -->`.
-
-5. **Устаревшие дефолты `'1.20.1'` и неполный цикл обновления модов**:
-   - Хотя `'26.3'` уже добавлена в `src/lib/minecraftVersions.ts`, в `ModrinthView.svelte`, `store.svelte.ts` (`createNewProfile`), `ProfilesView.svelte`, `ProfileModSelectorModal.svelte`, `ModLibraryView.svelte` и `NavigationRail.svelte` остаются fallback-значения `'1.20.1'`.
-   - `ModDetailDrawer.svelte` (`handleCheckUpdate`) только показывает текст changelog для одного мода; полноценной установки обновлений с заменой файла, обновлением `enabled_mod_hashes` / `active_mods` / `mod_tags` в профилях и очисткой устаревших записей кэша пока нет.
-
-6. **Прочие технические долги**:
-   - В `ProfileModSelectorModal.svelte` есть выбор ресурспаков и шейдеров (`enabled_resourcepack_hashes`, `enabled_shaderpack_hashes`), но `core/virtualization/engine.rs` работает только с `.jar` в `mods/`.
-   - Fallback на относительные пути `'./mods_library'` и `'./exports'` в нескольких компонентах фронтенда при незаданном `settings.library_dir`.
-   - Частичное расхождение регистра некоторых ключей локализации (например, `t('All Loaders')` в компонентах при наличии `"All loaders"` в `src/locales/en.json`), а также отсутствие части новых ключей из Svelte-компонентов в `locales/*.json`.
+- Проверка совместимости принимает компактный пакет метаданных по IPC. Rust обрабатывает его через `spawn_blocking`. Быстрые изменения фильтров объединяются, а результаты устаревшей проверки отбрасываются.
+- Библиотека отображает до 100 строк на странице. При смене результатов таблица возвращается на первую страницу.
+- `cargo test --manifest-path src-tauri/Cargo.toml --test versions compatibility_on_large_library -- --nocapture` измеряет обработку 5 000 записей, собранных из метаданных четырёх JAR. Замер охватывает вычисления Rust.
+- `node --test tests/*.test.mjs` проверяет обновление каталога и смену фильтра на 5 000 записях. Тест подменяет IPC, проверяет повторное использование пакета и отсутствие нового сканирования или поиска публикаций при смене фильтра.

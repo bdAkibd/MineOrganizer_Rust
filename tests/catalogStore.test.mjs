@@ -33,15 +33,17 @@ const hooks = registerHooks({
 });
 
 test('one catalog update reaches the shared selectors without changing profiles or re-scanning JARs', async t => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 65));
   let scans = 0;
+  let publicationLookups = 0;
   const checks = [];
   const saved = [];
   globalThis.mockApi = {
     async scanLibraryMods() {
       scans++;
-      return [{ sha1: 'abc', metadata: { additional_mods: [] } }];
+      return Array.from({ length: 5_000 }, (_, i) => ({ sha1: String(i), metadata: { additional_mods: [] } }));
     },
-    async lookupPublications() { return { publications: {} }; },
+    async lookupPublications() { publicationLookups++; return { publications: {} }; },
     async refreshMinecraftVersions() {
       return { ...bundledCatalog, source: 'Modrinth', versions: [
         ...bundledCatalog.versions,
@@ -51,7 +53,7 @@ test('one catalog update reaches the shared selectors without changing profiles 
     },
     async checkLibraryCompatibility(items, context) {
       checks.push({ items, context });
-      return [{}];
+      return items.map(() => ({}));
     },
     async saveProfileItem(profile) {
       saved.push(profile.enabled_mod_hashes);
@@ -77,14 +79,21 @@ test('one catalog update reaches the shared selectors without changing profiles 
   assert.equal(state.latestRelease, '90.1');
   assert.equal(state.selectedMcVersion, '1.21.1');
   assert.equal(state.modrinthVersion, '26.4');
+  await settle();
   const batch = checks.at(-1).items;
+  assert.equal(batch.length, 5_000);
+  const before = checks.length;
   for (const version of ['90.1', '26.4', 'all']) {
     state.selectedMcVersion = version;
     flush();
-    assert.equal(checks.at(-1).context.filter_version, version);
-    assert.equal(checks.at(-1).context.version, '1.20.1');
-    assert.equal(checks.at(-1).items, batch);
   }
+  assert.equal(checks.length, before);
+  await settle();
+  assert.equal(checks.length, before + 1);
+  assert.equal(checks.at(-1).context.filter_version, 'all');
+  assert.equal(checks.at(-1).context.version, '1.20.1');
+  assert.equal(checks.at(-1).items, batch);
+  assert.equal(publicationLookups, 2);
   assert.equal(scans, 1);
   assert.equal(JSON.stringify(state.userData.profiles), profiles);
   assert.deepEqual(saved, []);

@@ -1,12 +1,28 @@
 use std::{fs::File, io::Write, path::Path};
 use tauri_app_lib::{
     core::{
-        scanners::mod_parser::{check_mod_compatibility, parse_mod_jar},
-        versions::matches,
+        scanners::mod_parser::parse_mod_jar,
+        versions::{
+            compatibility::{Candidate, Context, Status, evaluate},
+            matches,
+        },
     },
     models::mod_file::ModMetadata,
 };
 use zip::{ZipWriter, write::SimpleFileOptions};
+
+fn fabric_status(metadata: ModMetadata, version: &str) -> Status {
+    let candidate = Candidate {
+        metadata,
+        ..Default::default()
+    };
+    let context = Context {
+        version: Some(version.into()),
+        loader: Some("Fabric".into()),
+        ..Default::default()
+    };
+    evaluate(&[candidate], &context)[0].status
+}
 
 fn fixture(name: &str, entries: &[(&str, &str)]) -> ModMetadata {
     let dir = tempfile::tempdir().unwrap();
@@ -225,11 +241,7 @@ fn repository_fabric_files_match_their_target() {
     ] {
         let m = parse_mod_jar(&base.join(file)).unwrap().metadata;
         assert_eq!(m.version, version);
-        assert_eq!(
-            check_mod_compatibility(&m, "1.20.1", "Fabric", None).0,
-            "Likely compatible",
-            "{file}"
-        );
+        assert_eq!(fabric_status(m.clone(), "1.20.1"), Status::Likely, "{file}");
         if file.starts_with("jei-") {
             assert!(m.inferred_mc);
             assert_eq!(matches("26.4", m.mc_rule.as_ref().unwrap()), Some(false));
@@ -244,13 +256,51 @@ fn declared_mod_number_is_not_a_game_version() {
         &[("fabric.mod.json", r#"{"id":"demo","version":"1.20.1"}"#)],
     );
     assert!(m.mc_versions.is_empty());
-    assert_eq!(
-        check_mod_compatibility(&m, "26.4", "Fabric", None).0,
-        "Unknown"
-    );
+    assert_eq!(fabric_status(m, "26.4"), Status::Unknown);
     let explicit = fixture(
         "example-1.20.1+mc1.20.1.jar",
         &[("fabric.mod.json", r#"{"id":"demo","version":"1.20.1"}"#)],
     );
     assert_eq!(explicit.mc_versions, vec!["1.20.1"]);
+}
+
+#[test]
+fn compatibility_on_large_library() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods_library");
+    let samples = [
+        "architectury-9.2.14-fabric.jar",
+        "embeddium-fabric-0.3.25+mc1.20.1.jar",
+        "jei-1.20.1-fabric-15.74.0.234.jar",
+        "modernfix-fabric-5.25.2+mc1.20.1.jar",
+    ]
+    .map(|file| parse_mod_jar(&dir.join(file)).unwrap().metadata);
+    let items: Vec<_> = (0..5_000)
+        .map(|i| Candidate {
+            hash: i.to_string(),
+            metadata: samples[i % samples.len()].clone(),
+            ..Default::default()
+        })
+        .collect();
+    for version in ["1.20.1", "26.4"] {
+        let context = Context {
+            filter_version: Some(version.into()),
+            filter_loader: Some("Fabric".into()),
+            version: Some(version.into()),
+            loader: Some("Fabric".into()),
+            ..Default::default()
+        };
+        let start = std::time::Instant::now();
+        let reports = evaluate(&items, &context);
+        eprintln!(
+            "{version}: {} reports in {:?}",
+            reports.len(),
+            start.elapsed()
+        );
+        assert_eq!(reports.len(), items.len());
+        assert!(
+            reports
+                .iter()
+                .any(|r| r.filter_match == Some(version == "1.20.1"))
+        );
+    }
 }

@@ -1,28 +1,26 @@
-use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Write;
 use tempfile::tempdir;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
-use tauri_app_lib::core::diagnostics::log_analyzer::{
-    analyze_log_content, read_log_text_safely,
+use tauri_app_lib::core::diagnostics::log_analyzer::{analyze_log_content, read_log_text_safely};
+use tauri_app_lib::core::network::modrinth::{
+    check_modrinth_connectivity_at_url, is_network_error_message,
 };
 use tauri_app_lib::core::scanners::launchers::{
     guess_loader, guess_minecraft_version, loader_from_coordinate, parse_curseforge_metadata,
     parse_version_metadata,
 };
-use tauri_app_lib::core::network::modrinth::{
-    check_modrinth_connectivity_at_url, is_network_error_message,
-};
 use tauri_app_lib::core::scanners::mod_cache::scan_mods_dir_cached;
-use tauri_app_lib::core::scanners::mod_parser::{
-    check_mod_compatibility, parse_mod_jar, scan_mods_dir_parallel, version_matches,
-};
+use tauri_app_lib::core::scanners::mod_parser::{parse_mod_jar, scan_mods_dir_parallel};
 use tauri_app_lib::core::virtualization::engine::{
-    apply_profile, apply_profile_with_options, get_deployed_mods_info, preview_profile,
-    preview_profile_with_options, rollback_last, RollbackManifest,
+    RollbackManifest, apply_profile, apply_profile_with_options, get_deployed_mods_info,
+    preview_profile, preview_profile_with_options, rollback_last,
 };
-use tauri_app_lib::models::mod_file::{ModDependency, ModMetadata};
+use tauri_app_lib::{
+    core::versions::compatibility::{Candidate, Context, Status, evaluate},
+    models::mod_file::{ModDependency, ModMetadata},
+};
 
 // ============================================================================
 // Scanners Tests
@@ -30,7 +28,10 @@ use tauri_app_lib::models::mod_file::{ModDependency, ModMetadata};
 
 #[test]
 fn test_guess_minecraft_version() {
-    assert_eq!(guess_minecraft_version("fabric-loader-0.15.7-1.20.1"), "1.20.1");
+    assert_eq!(
+        guess_minecraft_version("fabric-loader-0.15.7-1.20.1"),
+        "1.20.1"
+    );
     assert_eq!(guess_minecraft_version("1.19.2-forge-43.2.0"), "1.19.2");
     assert_eq!(guess_minecraft_version("release 1.21"), "1.21");
     assert_eq!(guess_minecraft_version("no_version_here"), "");
@@ -107,15 +108,6 @@ fn test_parse_curseforge_metadata() {
 // ============================================================================
 
 #[test]
-fn test_version_matches() {
-    assert!(version_matches("1.20.1", "1.20.1"));
-    assert!(version_matches("1.20.1", "*"));
-    assert!(version_matches("1.20.1", "1.20, 1.20.1"));
-    assert!(!version_matches("1.20.1", "1.20"));
-    assert!(!version_matches("1.20.1", "1.19.2"));
-}
-
-#[test]
 fn test_check_mod_compatibility() {
     let meta = ModMetadata {
         id: "sodium".to_string(),
@@ -138,24 +130,35 @@ fn test_check_mod_compatibility() {
         ..Default::default()
     };
 
-    // Compatible case
-    let mut available = HashSet::new();
-    available.insert("fabric-api".to_string());
-    let (status, _) = check_mod_compatibility(&meta, "1.20.1", "Fabric", Some(&available));
-    assert_eq!(status, "Likely compatible");
-
-    // Incompatible loader
-    let (status, _) = check_mod_compatibility(&meta, "1.20.1", "Forge", Some(&available));
-    assert_eq!(status, "Incompatible");
-
-    // Incompatible MC version
-    let (status, _) = check_mod_compatibility(&meta, "1.19.2", "Fabric", Some(&available));
-    assert_eq!(status, "Incompatible");
-
-    // Missing dependency
-    let empty_available = HashSet::new();
-    let (status, _) = check_mod_compatibility(&meta, "1.20.1", "Fabric", Some(&empty_available));
-    assert_eq!(status, "Missing dependencies");
+    let candidates = [
+        Candidate {
+            metadata: meta,
+            ..Default::default()
+        },
+        Candidate {
+            hash: "api".into(),
+            metadata: ModMetadata {
+                id: "fabric-api".into(),
+                loaders: vec!["Fabric".into()],
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    ];
+    for (version, loader, selected, status) in [
+        ("1.20.1", "Fabric", vec!["api"], Status::Likely),
+        ("1.20.1", "Forge", vec!["api"], Status::WrongLoader),
+        ("1.19.2", "Fabric", vec!["api"], Status::Incompatible),
+        ("1.20.1", "Fabric", vec![], Status::Missing),
+    ] {
+        let context = Context {
+            version: Some(version.into()),
+            loader: Some(loader.into()),
+            selected: Some(selected.into_iter().map(str::to_owned).collect()),
+            ..Default::default()
+        };
+        assert_eq!(evaluate(&candidates, &context)[0].status, status);
+    }
 }
 
 #[test]
@@ -205,7 +208,10 @@ fn test_scan_mods_dir_parallel() {
         let mut zip = ZipWriter::new(file);
         let options = SimpleFileOptions::default();
         zip.start_file("fabric.mod.json", options).unwrap();
-        let fabric_json = format!(r#"{{ "id": "mod_{}", "name": "Mod {}", "version": "1.0.0" }}"#, i, i);
+        let fabric_json = format!(
+            r#"{{ "id": "mod_{}", "name": "Mod {}", "version": "1.0.0" }}"#,
+            i, i
+        );
         zip.write_all(fabric_json.as_bytes()).unwrap();
         zip.finish().unwrap();
     }
@@ -237,7 +243,8 @@ fn test_virtualization_preview_and_apply() {
         let mut zip = ZipWriter::new(file);
         let options = SimpleFileOptions::default();
         zip.start_file("fabric.mod.json", options).unwrap();
-        zip.write_all(b"{\"id\":\"jei\",\"name\":\"JEI\",\"version\":\"15.0.0\"}").unwrap();
+        zip.write_all(b"{\"id\":\"jei\",\"name\":\"JEI\",\"version\":\"15.0.0\"}")
+            .unwrap();
         zip.finish().unwrap();
     }
 
@@ -268,7 +275,8 @@ fn test_virtualization_preview_and_apply() {
         Some(&backup_dir),
         Some("1.20.1"),
         Some("Fabric"),
-    ).unwrap();
+    )
+    .unwrap();
 
     assert!(result.success);
     assert_eq!(result.created_count, 1);
@@ -384,7 +392,7 @@ fn test_read_log_text_safely() {
 // ============================================================================
 
 use tauri_app_lib::core::modpacks::modpack_service::{
-    export_profile_to_modpack, inspect_modpack, is_safe_relative_path, ModpackExportOptions,
+    ModpackExportOptions, export_profile_to_modpack, inspect_modpack, is_safe_relative_path,
 };
 use tauri_app_lib::core::storage::user_data_service::{
     delete_profile, edit_user_data, load_user_data, open_user_data, save_profile, set_mod_tags,
@@ -490,7 +498,8 @@ fn test_modpack_export_profile() {
         let mut zip = ZipWriter::new(file);
         let options = SimpleFileOptions::default();
         zip.start_file("fabric.mod.json", options).unwrap();
-        zip.write_all(b"{\"id\":\"test_mod\",\"name\":\"Test Mod\",\"version\":\"1.0.0\"}").unwrap();
+        zip.write_all(b"{\"id\":\"test_mod\",\"name\":\"Test Mod\",\"version\":\"1.0.0\"}")
+            .unwrap();
         zip.finish().unwrap();
     }
     let parsed_mod = parse_mod_jar(&jar_path).unwrap();
@@ -521,7 +530,8 @@ fn test_modpack_export_profile() {
         selected_saves: None,
     };
 
-    let report = export_profile_to_modpack(&profile, &[parsed_mod], &output_archive, &options).unwrap();
+    let report =
+        export_profile_to_modpack(&profile, &[parsed_mod], &output_archive, &options).unwrap();
     assert_eq!(report.mods_count, 1);
     assert!(output_archive.exists());
 
@@ -558,13 +568,19 @@ fn test_user_data_store_persistence() {
         updated_at: String::new(),
     };
 
-    let saved = edit_user_data(&user_data_path, &store.revision, |s| save_profile(s, prof)).unwrap();
+    let saved =
+        edit_user_data(&user_data_path, &store.revision, |s| save_profile(s, prof)).unwrap();
     assert_eq!(saved.value.name, "Profile Alpha");
 
     // Add tags
     let tagged = edit_user_data(&user_data_path, &saved.revision, |s| {
-        set_mod_tags(s, "hash123".into(), vec!["optimization".into(), "client".into()])
-    }).unwrap();
+        set_mod_tags(
+            s,
+            "hash123".into(),
+            vec!["optimization".into(), "client".into()],
+        )
+    })
+    .unwrap();
 
     // Save settings
     let settings = AppSettings {
@@ -572,7 +588,8 @@ fn test_user_data_store_persistence() {
         close_launcher_on_apply: true,
         ..AppSettings::default()
     };
-    let configured = edit_user_data(&user_data_path, &tagged.revision, |s| s.settings = settings).unwrap();
+    let configured =
+        edit_user_data(&user_data_path, &tagged.revision, |s| s.settings = settings).unwrap();
 
     // Reload from file to ensure atomic disk persistence
     let reloaded = load_user_data(Some(&user_data_path)).unwrap();
@@ -580,10 +597,16 @@ fn test_user_data_store_persistence() {
     assert_eq!(reloaded.profiles[0].name, "Profile Alpha");
     assert_eq!(reloaded.settings.locale, "ru");
     assert!(reloaded.settings.close_launcher_on_apply);
-    assert_eq!(reloaded.mod_tags.get("hash123").unwrap(), &vec!["optimization".to_string(), "client".to_string()]);
+    assert_eq!(
+        reloaded.mod_tags.get("hash123").unwrap(),
+        &vec!["optimization".to_string(), "client".to_string()]
+    );
 
     // Delete profile
-    let deleted = edit_user_data(&user_data_path, &configured.revision, |s| delete_profile(s, "p1")).unwrap();
+    let deleted = edit_user_data(&user_data_path, &configured.revision, |s| {
+        delete_profile(s, "p1")
+    })
+    .unwrap();
     assert!(deleted.value);
 
     let reloaded_after_delete = load_user_data(Some(&user_data_path)).unwrap();
@@ -633,8 +656,15 @@ fn test_virtualization_hardlink_and_copy_no_false_remove() {
         Some("Fabric"),
     );
 
-    assert!(plan.errors.is_empty(), "Expected no errors, got: {:?}", plan.errors);
-    assert!(!plan.can_apply, "Already matching hardlink/copy should require no changes");
+    assert!(
+        plan.errors.is_empty(),
+        "Expected no errors, got: {:?}",
+        plan.errors
+    );
+    assert!(
+        !plan.can_apply,
+        "Already matching hardlink/copy should require no changes"
+    );
     assert_eq!(plan.actions.len(), 2);
     assert!(plan.actions.iter().all(|a| a.action == "Keep link"));
 }
@@ -680,7 +710,10 @@ fn test_virtualization_add_only_new_mode() {
     assert!(plan.can_apply);
     assert!(!plan.actions.iter().any(|a| a.action == "Remove link"));
     assert_eq!(
-        plan.actions.iter().filter(|a| a.action == "Create link").count(),
+        plan.actions
+            .iter()
+            .filter(|a| a.action == "Create link")
+            .count(),
         1
     );
 
@@ -785,7 +818,8 @@ fn test_mod_cache_reuses_unchanged_jars() {
     let cache_path = temp.path().join("mod_cache.json");
     fs::create_dir_all(&library_dir).unwrap();
 
-    let expected_hash = create_dummy_mod_jar(&library_dir.join("cached.jar"), "cached", "Cached Mod");
+    let expected_hash =
+        create_dummy_mod_jar(&library_dir.join("cached.jar"), "cached", "Cached Mod");
 
     let first = scan_mods_dir_cached(&library_dir, Some(&cache_path));
     assert_eq!(first.len(), 1);
@@ -799,9 +833,15 @@ fn test_mod_cache_reuses_unchanged_jars() {
 
 #[test]
 fn test_network_connectivity_and_error_classification() {
-    assert!(is_network_error_message("[NETWORK_OFFLINE] Modrinth search request failed"));
-    assert!(is_network_error_message("[NETWORK_TIMEOUT] request timed out"));
-    assert!(!is_network_error_message("Modrinth API error: status 404 Not Found"));
+    assert!(is_network_error_message(
+        "[NETWORK_OFFLINE] Modrinth search request failed"
+    ));
+    assert!(is_network_error_message(
+        "[NETWORK_TIMEOUT] request timed out"
+    ));
+    assert!(!is_network_error_message(
+        "Modrinth API error: status 404 Not Found"
+    ));
 
     let rt = tokio::runtime::Runtime::new().unwrap();
 
@@ -823,7 +863,8 @@ fn test_network_connectivity_and_error_classification() {
             use std::io::Read;
             let mut buf = [0u8; 512];
             let _ = stream.read(&mut buf);
-            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
         }
     });
 

@@ -1,4 +1,3 @@
-pub use crate::core::versions::version_matches;
 use base64::Engine;
 use rayon::prelude::*;
 use regex::Regex;
@@ -894,5 +893,3 @@ fn extract_fallback_icon(
     }
     None
 }
-
-pub use crate::core::versions::compatibility::legacy as check_mod_compatibility;
