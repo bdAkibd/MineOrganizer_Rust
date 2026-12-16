@@ -1,10 +1,12 @@
+use crate::models::instance::Instance;
+use regex::Regex;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use regex::Regex;
-use sha2::{Digest, Sha256};
-use crate::models::instance::Instance;
+use std::sync::LazyLock;
 
 /// Return standard candidate directories for TLauncher, Legacy Launcher, Minecraft, and CurseForge.
 pub fn default_game_directory_candidates() -> Vec<PathBuf> {
@@ -13,6 +15,7 @@ pub fn default_game_directory_candidates() -> Vec<PathBuf> {
     if let Ok(appdata) = env::var("APPDATA") {
         let roaming = PathBuf::from(&appdata);
         candidates.push(roaming.join(".minecraft"));
+        candidates.push(roaming.join("MultiMC"));
         candidates.push(roaming.join("TLauncher").join("minecraft"));
         candidates.push(
             roaming
@@ -26,11 +29,7 @@ pub fn default_game_directory_candidates() -> Vec<PathBuf> {
     if let Ok(userprofile) = env::var("USERPROFILE") {
         let home = PathBuf::from(userprofile);
         candidates.push(home.join(".minecraft"));
-        candidates.push(
-            home.join("curseforge")
-                .join("minecraft")
-                .join("Instances"),
-        );
+        candidates.push(home.join("curseforge").join("minecraft").join("Instances"));
     }
 
     deduplicate_paths(candidates)
@@ -63,12 +62,9 @@ pub fn default_prism_candidates() -> Vec<PathBuf> {
 
 /// Find the standard Prism directory containing an instances folder.
 pub fn find_default_prism_data_dir() -> Option<PathBuf> {
-    for candidate in default_prism_candidates() {
-        if candidate.join("instances").is_dir() {
-            return Some(candidate);
-        }
-    }
-    None
+    default_prism_candidates()
+        .into_iter()
+        .find(|p| p.join("instances").is_dir())
 }
 
 /// Check whether a folder resembles a Prism data directory.
@@ -115,13 +111,13 @@ pub fn parse_prism_instance(instance_dir: &Path) -> Instance {
 
     let cfg = read_instance_cfg(&cfg_path);
     let name = cfg.get("name").cloned().unwrap_or_else(|| dir_name.clone());
-    let (minecraft_version, loader, loader_version) = read_mmc_pack(&pack_path);
+    let (minecraft_version, loader, loader_version, _) = metadata_for_environment(instance_dir);
 
     let status = if !cfg_path.is_file() {
         "instance.cfg is missing".to_string()
     } else if !pack_path.is_file() {
         "mmc-pack.json is missing".to_string()
-    } else if minecraft_version == "Not detected" {
+    } else if minecraft_version.is_empty() {
         "Could not detect version".to_string()
     } else {
         "Ready to check".to_string()
@@ -133,7 +129,15 @@ pub fn parse_prism_instance(instance_dir: &Path) -> Instance {
         id: dir_name,
         name,
         path: instance_dir.to_path_buf(),
-        launcher: "Prism Launcher".to_string(),
+        launcher: if instance_dir
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .contains("multimc")
+        {
+            "MultiMC".into()
+        } else {
+            "Prism Launcher".into()
+        },
         minecraft_version,
         loader,
         loader_version,
@@ -145,13 +149,21 @@ pub fn parse_prism_instance(instance_dir: &Path) -> Instance {
 /// Determine a launcher label from a path.
 pub fn launcher_for_game_directory(path: &Path) -> String {
     let path_str = path.to_string_lossy().to_lowercase();
-    if path_str.contains(".tlauncher") || (path_str.contains("legacy") && path_str.contains("minecraft") && path_str.contains("game")) {
+    if path_str.contains(".tlauncher")
+        || (path_str.contains("legacy")
+            && path_str.contains("minecraft")
+            && path_str.contains("game"))
+    {
         "Legacy Launcher".to_string()
     } else if path_str.contains("tlauncher") {
         "TLauncher".to_string()
     } else if path_str.contains("curseforge") {
         "CurseForge".to_string()
-    } else if path.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case(".minecraft")).unwrap_or(false) {
+    } else if path
+        .file_name()
+        .map(|n| n.to_string_lossy().eq_ignore_ascii_case(".minecraft"))
+        .unwrap_or(false)
+    {
         "Minecraft Launcher / TLauncher".to_string()
     } else {
         "Minecraft (user folder)".to_string()
@@ -163,30 +175,72 @@ pub fn is_game_directory(path: &Path) -> bool {
     if !path.is_dir() {
         return false;
     }
-    for sub in &["versions", "mods", "assets", "libraries", "home", "instances"] {
+    if [
+        "mmc-pack.json",
+        "instance.cfg",
+        "minecraftinstance.json",
+        "manifest.json",
+    ]
+    .iter()
+    .any(|name| path.join(name).is_file())
+    {
+        return true;
+    }
+    for sub in &[
+        "versions",
+        "mods",
+        "assets",
+        "libraries",
+        "home",
+        "instances",
+    ] {
         if path.join(sub).is_dir() {
             return true;
         }
     }
-    let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if name == "instances" && path.to_string_lossy().to_lowercase().contains("curseforge") {
-        if let Ok(entries) = fs::read_dir(path) {
-            return entries.filter_map(|e| e.ok()).any(|entry| {
-                let p = entry.path();
-                p.is_dir() && (p.join("manifest.json").is_file() || p.join("minecraft").is_dir())
-            });
-        }
-    }
-    if let Some(parent) = path.parent() {
-        if parent.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("versions")).unwrap_or(false) {
-            if let Ok(entries) = fs::read_dir(path) {
-                return entries.filter_map(|e| e.ok()).any(|entry| {
-                    entry.path().extension().map(|ext| ext.eq_ignore_ascii_case("json")).unwrap_or(false)
-                });
-            }
-        }
-    }
-    false
+    (named(path, "instances") && children(path, "instances").any(|p| is_instance(&p)))
+        || (path.parent().is_some_and(|p| named(p, "versions"))
+            && !list_json_files(path).is_empty())
+}
+
+fn named(path: &Path, name: &str) -> bool {
+    path.file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case(name))
+}
+
+fn children(root: &Path, subdir: &str) -> impl Iterator<Item = PathBuf> {
+    let dir = if named(root, subdir) {
+        root.to_owned()
+    } else {
+        root.join(subdir)
+    };
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+}
+
+fn is_instance(path: &Path) -> bool {
+    [
+        "mods",
+        "config",
+        "resourcepacks",
+        "shaderpacks",
+        "minecraft",
+        ".minecraft",
+    ]
+    .iter()
+    .any(|d| path.join(d).is_dir())
+        || [
+            "manifest.json",
+            "mmc-pack.json",
+            "instance.cfg",
+            "minecraftinstance.json",
+        ]
+        .iter()
+        .any(|f| path.join(f).is_file())
 }
 
 /// Discover instances/environments within a directory.
@@ -195,127 +249,54 @@ pub fn discover_game_environments(path: &Path, launcher_override: Option<&str>) 
         return Vec::new();
     }
     let launcher = launcher_override
-        .map(|s| s.to_string())
+        .map(str::to_owned)
         .unwrap_or_else(|| launcher_for_game_directory(path));
-
-    let mut env_paths: Vec<PathBuf> = Vec::new();
-
-    // 1. instances subdirectory
-    let instances_dir = if path.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("instances")).unwrap_or(false) {
-        path.to_path_buf()
-    } else {
-        path.join("instances")
-    };
-    if instances_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&instances_dir) {
-            for entry in entries.filter_map(|e| e.ok()) {
-                let p = entry.path();
-                if p.is_dir()
-                    && (p.join("mods").is_dir()
-                        || p.join("config").is_dir()
-                        || p.join("resourcepacks").is_dir()
-                        || p.join("shaderpacks").is_dir()
-                        || p.join("manifest.json").is_file()
-                        || p.join("minecraft").is_dir())
-                {
-                    env_paths.push(p);
-                }
-            }
-        }
-    }
-
-    // 2. home subdirectory (Legacy Launcher)
-    let home_dir = if path.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("home")).unwrap_or(false) {
-        path.to_path_buf()
-    } else {
-        path.join("home")
-    };
-    if home_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&home_dir) {
-            for entry in entries.filter_map(|e| e.ok()) {
-                let p = entry.path();
-                if looks_like_home_environment(&p) {
-                    env_paths.push(p);
-                }
-            }
-        }
-    }
-
-    // 3. versions subdirectory
-    let versions_dir = if path.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("versions")).unwrap_or(false) {
-        path.to_path_buf()
-    } else {
-        path.join("versions")
-    };
-    if versions_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&versions_dir) {
-            for entry in entries.filter_map(|e| e.ok()) {
-                let p = entry.path();
-                if !p.is_dir() {
-                    continue;
-                }
-                let version_files = list_json_files(&p);
-                let is_modded = version_files.iter().any(|f| {
-                    let (_, loader, _) = parse_version_metadata(f);
-                    !loader.is_empty() && loader != "Vanilla" && loader != "Not detected"
-                });
-                if p.join("mods").is_dir() || is_modded {
-                    env_paths.push(p);
-                }
-            }
-        }
-    }
-
-    // 4. User directly selected a version folder inside versions/
-    if let Some(parent) = path.parent() {
-        if parent.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("versions")).unwrap_or(false) && path.is_dir() {
-            let version_files = list_json_files(path);
-            let is_modded = version_files.iter().any(|f| {
-                let (_, loader, _) = parse_version_metadata(f);
-                !loader.is_empty() && loader != "Vanilla" && loader != "Not detected"
-            });
-            if is_modded || path.join("mods").is_dir() {
-                env_paths.push(path.to_path_buf());
-            }
-        }
-    }
-
-    let mut unique_paths = deduplicate_paths(env_paths);
-
-    // If .minecraft has a mods directory and no isolated instances, include .minecraft itself
-    if path.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case(".minecraft")).unwrap_or(false)
-        && path.join("mods").is_dir()
-        && unique_paths.is_empty()
+    if path.join("mmc-pack.json").is_file()
+        || path.join("instance.cfg").is_file()
+        || path.parent().is_some_and(|p| named(p, "versions"))
     {
-        unique_paths.push(path.to_path_buf());
+        return vec![scan_game_directory(path, &launcher)];
     }
-
-    if !unique_paths.is_empty() {
-        unique_paths
-            .into_iter()
-            .map(|p| scan_game_directory(&p, &launcher))
-            .collect()
-    } else {
-        vec![scan_game_directory(path, &launcher)]
+    let mut paths: Vec<_> = children(path, "instances")
+        .filter(|p| is_instance(p))
+        .collect();
+    paths.extend(children(path, "home").filter(|p| looks_like_home_environment(p)));
+    if path.join("mods").is_dir() && official_profile(path).is_some() {
+        paths.push(path.to_owned());
     }
+    for dir in children(path, "versions") {
+        if dir.join("mods").is_dir()
+            || list_json_files(&dir).iter().any(|file| {
+                let (_, loader, _) = parse_version_metadata(file);
+                !loader.is_empty() && loader != "Vanilla"
+            })
+        {
+            paths.push(dir);
+        }
+    }
+    if paths.is_empty() {
+        paths.push(path.to_owned());
+    }
+    paths.sort();
+    deduplicate_paths(paths)
+        .into_iter()
+        .map(|p| scan_game_directory(&p, &launcher))
+        .collect()
 }
 
 /// Scan a single game or environment directory into an Instance record.
 pub fn scan_game_directory(path: &Path, launcher: &str) -> Instance {
-    let (version, loader, loader_version, mut status) = metadata_for_environment(path);
-    if version.starts_with("Multiple") {
-        status = "Multiple versions found in the folder; choose a separate environment for precise management".to_string();
+    if path.join("mmc-pack.json").is_file() || path.join("instance.cfg").is_file() {
+        return parse_prism_instance(path);
     }
-
+    let (version, loader, loader_version, status) = metadata_for_environment(path);
     let resolved_lower = path.to_string_lossy().to_lowercase();
     let mut hasher = Sha256::new();
     hasher.update(resolved_lower.as_bytes());
     let hash_hex = hex::encode(hasher.finalize());
     let short_hash = &hash_hex[..12];
 
-    let sanitized_launcher = launcher
-        .to_lowercase()
-        .replace([' ', '/'], "-");
+    let sanitized_launcher = launcher.to_lowercase().replace([' ', '/'], "-");
     let instance_id = format!("{}-{}", sanitized_launcher, short_hash);
 
     let folder_name = path
@@ -364,7 +345,11 @@ fn read_instance_cfg(path: &Path) -> std::collections::HashMap<String, String> {
 
     for line in content.lines() {
         let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') || trimmed.starts_with('[') {
+        if trimmed.is_empty()
+            || trimmed.starts_with('#')
+            || trimmed.starts_with(';')
+            || trimmed.starts_with('[')
+        {
             continue;
         }
         if let Some((k, v)) = trimmed.split_once('=') {
@@ -372,59 +357,6 @@ fn read_instance_cfg(path: &Path) -> std::collections::HashMap<String, String> {
         }
     }
     map
-}
-
-fn read_mmc_pack(path: &Path) -> (String, String, String) {
-    let mut mc_version = "Not detected".to_string();
-    let mut loader = "Not detected".to_string();
-    let mut loader_version = String::new();
-
-    let content = match fs::read_to_string(path) {
-        Ok(c) => c,
-        Err(_) => return (mc_version, loader, loader_version),
-    };
-
-    let val: serde_json::Value = match serde_json::from_str(&content) {
-        Ok(v) => v,
-        Err(_) => return (mc_version, loader, loader_version),
-    };
-
-    let components = match val.get("components").and_then(|c| c.as_array()) {
-        Some(arr) => arr,
-        None => return (mc_version, loader, loader_version),
-    };
-
-    for comp in components {
-        let uid = comp.get("uid").and_then(|u| u.as_str()).unwrap_or("").to_lowercase();
-        let version = comp.get("version").and_then(|v| v.as_str()).unwrap_or("").to_string();
-
-        if uid == "net.minecraft" {
-            if !version.is_empty() {
-                mc_version = version;
-            }
-        } else if uid.starts_with("net.fabricmc.fabric-loader") {
-            loader = "Fabric".to_string();
-            loader_version = version;
-        } else if uid.starts_with("net.minecraftforge") {
-            loader = "Forge".to_string();
-            loader_version = version;
-        } else if uid.starts_with("net.neoforged") {
-            loader = "NeoForge".to_string();
-            loader_version = version;
-        } else if uid.starts_with("org.quiltmc.quilt-loader") {
-            loader = "Quilt".to_string();
-            loader_version = version;
-        } else if uid.starts_with("com.mumfrey.liteloader") {
-            loader = "LiteLoader".to_string();
-            loader_version = version;
-        }
-    }
-
-    if loader == "Not detected" && mc_version != "Not detected" {
-        loader = "Vanilla".to_string();
-    }
-
-    (mc_version, loader, loader_version)
 }
 
 fn looks_like_home_environment(path: &Path) -> bool {
@@ -451,7 +383,11 @@ fn list_json_files(path: &Path) -> Vec<PathBuf> {
     if let Ok(entries) = fs::read_dir(path) {
         for entry in entries.filter_map(|e| e.ok()) {
             let p = entry.path();
-            if p.is_file() && p.extension().map(|e| e.eq_ignore_ascii_case("json")).unwrap_or(false) {
+            if p.is_file()
+                && p.extension()
+                    .map(|e| e.eq_ignore_ascii_case("json"))
+                    .unwrap_or(false)
+            {
                 files.push(p);
             }
         }
@@ -460,260 +396,386 @@ fn list_json_files(path: &Path) -> Vec<PathBuf> {
     files
 }
 
-pub fn guess_minecraft_version(value: &str) -> String {
-    // Check for 1.X.X first (standard Minecraft version format)
-    let mc_re = Regex::new(r"(?:^|[^\d])(1\.\d+(?:\.\d+)?)(?:[^\d]|$)").unwrap();
-    if let Some(caps) = mc_re.captures(value) {
-        return caps.get(1).map(|m| m.as_str().to_string()).unwrap_or_default();
+// "Fabric 26.4" commonly names a game folder, while "fabric-loader-0.18.4"
+// and "neoforge-26.4.3" identify loader builds.
+fn game_after_loader(marker: &str, number: &str) -> bool {
+    match marker.to_ascii_lowercase().as_str() {
+        "fabric-loader" | "quilt-loader" => false,
+        "fabric" | "quilt" | "optifine" => !number.starts_with("0."),
+        _ => number.starts_with("1."),
     }
-    // Fallback for general \d+\.\d+
-    let general_re = Regex::new(r"(?:^|[^\d])(\d+\.\d+(?:\.\d+)?)(?:[^\d]|$)").unwrap();
-    if let Some(caps) = general_re.captures(value) {
-        return caps.get(1).map(|m| m.as_str().to_string()).unwrap_or_default();
-    }
-    String::new()
 }
 
+pub fn guess_minecraft_version(value: &str) -> String {
+    if crate::core::network::minecraft_versions::known_id(value.trim()) {
+        return value.trim().into();
+    }
+    // Remove the loader build first, including modern dotted NeoForge builds.
+    static GAME: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r"(?i)(?:^|[^a-z0-9.])((?:1|2[6-9]|[3-9]\d|\d{3,})\.\d+(?:\.\d+)?(?:-(?:snapshot|pre|rc|pre-release)-?\d+)?|\d\dw\d\d[a-z]|[ab]1\.\d+(?:\.\d+)?)(?:$|[^a-z0-9.])"
+    ).unwrap()
+    });
+    let stripped = LOADER.replace_all(value, |c: &regex::Captures| {
+        if let Some(v) = c.get(2)
+            && game_after_loader(&c[1], v.as_str())
+        {
+            return format!(" {}", v.as_str());
+        }
+        " ".to_owned()
+    });
+    GAME.captures(&stripped)
+        .map(|c| c[1].to_owned())
+        .unwrap_or_default()
+}
+
+static LOADER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+    r"(?i)(?:^|[^a-z0-9])(neoforge|forge|fabric(?:-loader)?|quilt(?:-loader)?|liteloader|optifine)(?:[-_ ]?(\d+(?:\.\d+)+(?:-(?:beta|alpha|rc)\d*)?(?:\+build\.\d+)?)|\b|_)"
+).unwrap()
+});
+
 pub fn guess_loader(version_id: &str) -> (String, String) {
-    let lower = version_id.to_lowercase();
-    let patterns = [
-        (Regex::new(r"fabric-loader[-_]?([\w.+-]+?)-\d+\.\d+").unwrap(), "Fabric"),
-        (Regex::new(r"forge[-_]?([\w.+-]+?)-\d+\.\d+").unwrap(), "Forge"),
-        (Regex::new(r"neoforge[-_]?([\w.+-]+?)-\d+\.\d+").unwrap(), "NeoForge"),
-        (Regex::new(r"quilt-loader[-_]?([\w.+-]+?)-\d+\.\d+").unwrap(), "Quilt"),
-    ];
-
-    for (re, name) in &patterns {
-        if let Some(caps) = re.captures(&lower) {
-            let ver = caps.get(1).map(|m| m.as_str().trim_matches(['-', '_']).to_string()).unwrap_or_default();
-            return (name.to_string(), ver);
-        }
-    }
-
-    for (marker, name) in &[
-        ("fabric", "Fabric"),
-        ("neoforge", "NeoForge"),
-        ("forge", "Forge"),
-        ("quilt", "Quilt"),
-        ("optifine", "OptiFine"),
-    ] {
-        if lower.contains(marker) {
-            return (name.to_string(), String::new());
-        }
-    }
-
-    (String::new(), String::new())
+    let Some(c) = LOADER
+        .captures_iter(version_id)
+        .min_by_key(|c| !c[1].eq_ignore_ascii_case("neoforge"))
+    else {
+        return Default::default();
+    };
+    let name = match c[1].to_ascii_lowercase().as_str() {
+        "neoforge" => "NeoForge",
+        "forge" => "Forge",
+        "fabric" | "fabric-loader" => "Fabric",
+        "quilt" | "quilt-loader" => "Quilt",
+        "liteloader" => "LiteLoader",
+        _ => "OptiFine",
+    };
+    (
+        name.into(),
+        c.get(2)
+            .filter(|v| !game_after_loader(&c[1], v.as_str()))
+            .map(|v| v.as_str().to_owned())
+            .unwrap_or_default(),
+    )
 }
 
 pub fn loader_from_coordinate(coordinate: &str) -> (String, String) {
-    let lower = coordinate.to_lowercase();
-    let markers = [
-        ("net.fabricmc:fabric-loader:", "Fabric"),
-        ("net.minecraftforge:forge:", "Forge"),
-        ("net.neoforged:neoforge:", "NeoForge"),
-        ("org.quiltmc:quilt-loader:", "Quilt"),
-    ];
-    for (marker, name) in &markers {
-        if lower.contains(marker) {
-            let ver = coordinate.split(':').last().unwrap_or("").to_string();
-            return (name.to_string(), ver);
-        }
-    }
-    if lower.contains("optifine:optifine:") {
-        let ver = coordinate.split(':').last().unwrap_or("").to_string();
-        return ("OptiFine".to_string(), ver);
-    }
-    (String::new(), String::new())
+    let mut parts = coordinate.split(':');
+    let group = parts.next().unwrap_or_default().to_ascii_lowercase();
+    let artifact = parts.next().unwrap_or_default().to_ascii_lowercase();
+    let version = parts.next().unwrap_or_default();
+    let name = match (group.as_str(), artifact.as_str()) {
+        ("net.neoforged", "neoforge" | "forge") => "NeoForge",
+        ("net.minecraftforge", "forge" | "fmlloader") => "Forge",
+        ("net.fabricmc", "fabric-loader") => "Fabric",
+        ("org.quiltmc", "quilt-loader") => "Quilt",
+        ("optifine", "optifine") => "OptiFine",
+        _ => return Default::default(),
+    };
+    let build = if matches!(name, "Forge" | "NeoForge") {
+        version
+            .split_once('-')
+            .filter(|(game, _)| game.starts_with("1."))
+            .map(|(_, v)| v)
+            .unwrap_or(version)
+    } else {
+        version
+    };
+    (name.into(), build.into())
 }
 
-pub fn parse_version_metadata(version_json: &Path) -> (String, String, String) {
-    let content = match fs::read_to_string(version_json) {
-        Ok(c) => c,
-        Err(_) => return (String::new(), String::new(), String::new()),
+fn json(path: &Path) -> Option<Value> {
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
+}
+
+fn field<'a>(data: &'a Value, key: &str) -> &'a str {
+    data.pointer(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+}
+
+pub(crate) fn primary_loader(mc: &Value) -> (String, String) {
+    let Some(items) = mc["modLoaders"].as_array() else {
+        return Default::default();
     };
+    items
+        .iter()
+        .find(|i| i["primary"] == true)
+        .or(items.first())
+        .map(|v| guess_loader(field(v, "/id")))
+        .unwrap_or_default()
+}
 
-    let data: serde_json::Value = match serde_json::from_str(&content) {
-        Ok(v) => v,
-        Err(_) => return (String::new(), String::new(), String::new()),
-    };
+type Detected = (String, String, String);
 
-    let default_id = version_json
-        .parent()
-        .and_then(|p| p.file_name())
-        .and_then(|n| n.to_str())
-        .unwrap_or("")
-        .to_string();
-
-    let version_id = data.get("id").and_then(|v| v.as_str()).unwrap_or(&default_id).to_string();
-    let mut mc_version = data.get("inheritsFrom").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    if mc_version.is_empty() {
-        mc_version = guess_minecraft_version(&version_id);
+fn detect(data: &Value, folder: &str) -> Detected {
+    let id = ["/id", "/lastVersionId", "/versionId"]
+        .into_iter()
+        .map(|k| field(data, k))
+        .find(|v| !v.is_empty())
+        .unwrap_or_default();
+    let parent = field(data, "/inheritsFrom");
+    let mut game = [
+        "/minecraft/version",
+        "/minecraftVersion",
+        "/gameVersion",
+        "/mcVersion",
+        "/minecraft_version",
+        "/baseModLoader/minecraftVersion",
+        "/inheritsFrom",
+        "/dependencies/minecraft",
+    ]
+    .into_iter()
+    .map(|k| guess_minecraft_version(field(data, k)))
+    .find(|s| !s.is_empty())
+    .unwrap_or_default();
+    let mut loader = primary_loader(&data["minecraft"]);
+    if loader.0.is_empty() {
+        loader = guess_loader(field(data, "/baseModLoader/name"));
+        if loader.1.is_empty() {
+            loader.1 = field(data, "/baseModLoader/forgeVersion").into();
+        }
     }
-
-    let (mut loader, mut loader_version) = guess_loader(&version_id);
-
-    if let Some(libraries) = data.get("libraries").and_then(|l| l.as_array()) {
-        for lib in libraries {
-            if let Some(coord) = lib.get("name").and_then(|n| n.as_str()) {
-                let (det_loader, det_version) = loader_from_coordinate(coord);
-                if !det_loader.is_empty() {
-                    loader = det_loader;
-                    loader_version = det_version;
-                    break;
-                }
+    if loader.0.is_empty() {
+        loader = guess_loader(field(data, "/loader"));
+        if !loader.0.is_empty() && loader.1.is_empty() {
+            loader.1 = field(data, "/loaderVersion").into();
+        }
+    }
+    let mut required_game = String::new();
+    for comp in data["components"].as_array().into_iter().flatten() {
+        if comp["disabled"] == true {
+            continue;
+        }
+        let uid = field(comp, "/uid");
+        let v = [field(comp, "/version"), field(comp, "/cachedVersion")]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .unwrap_or_default();
+        if uid == "net.minecraft" && game.is_empty() {
+            game = guess_minecraft_version(v);
+        }
+        if loader.0.is_empty() {
+            let name = match uid {
+                "net.neoforged" | "net.neoforged.neoforge" => "NeoForge",
+                "net.minecraftforge" | "net.minecraftforge.forge" => "Forge",
+                "net.fabricmc.fabric-loader" => "Fabric",
+                "org.quiltmc.quilt-loader" => "Quilt",
+                "com.mumfrey.liteloader" => "LiteLoader",
+                _ => "",
+            };
+            if !name.is_empty() {
+                loader = (name.into(), v.into());
+            }
+        }
+        for dep in comp["cachedRequires"].as_array().into_iter().flatten() {
+            if dep["uid"] == "net.minecraft" {
+                required_game = guess_minecraft_version(field(dep, "/equals"));
             }
         }
     }
-
-    if loader.is_empty() {
-        loader = if !mc_version.is_empty() { "Vanilla".to_string() } else { "Not detected".to_string() };
+    if game.is_empty() {
+        game = required_game;
     }
+    for key in ["neoforge", "forge", "fabric-loader", "quilt-loader"] {
+        if loader.0.is_empty()
+            && let Some(v) = data["dependencies"][key].as_str()
+        {
+            loader = (guess_loader(key).0, v.into());
+        }
+    }
+    for lib in data["libraries"].as_array().into_iter().flatten() {
+        let coord = field(lib, "/name");
+        let found = loader_from_coordinate(coord);
+        if game.is_empty()
+            && let Some(ver) = coord.split(':').nth(2)
+        {
+            if coord.starts_with("com.mojang:minecraft:")
+                || coord.starts_with("net.minecraft:client:")
+            {
+                game = guess_minecraft_version(ver);
+            } else if found.0 == "Forge"
+                && let Some((v, _)) = ver.split_once('-')
+            {
+                game = guess_minecraft_version(v);
+            }
+        }
+        if !found.0.is_empty()
+            && (loader.0.is_empty() || (loader.0 == "Forge" && found.0 == "NeoForge"))
+        {
+            loader = found;
+        }
+    }
+    for hint in [id, parent, field(data, "/baseModLoader/name"), folder] {
+        if game.is_empty() {
+            game = guess_minecraft_version(hint);
+        }
+        let found = guess_loader(hint);
+        if loader.0.is_empty() || (loader.0 == found.0 && loader.1.is_empty()) {
+            loader = found;
+        }
+    }
+    if loader.0.is_empty() && !game.is_empty() {
+        loader.0 = "Vanilla".into();
+    }
+    (game, loader.0, loader.1)
+}
 
-    let final_mc_ver = if mc_version.is_empty() { "Not detected".to_string() } else { mc_version };
-    (final_mc_ver, loader, loader_version)
+pub fn parse_version_metadata(version_json: &Path) -> Detected {
+    let Some(data) = json(version_json) else {
+        return Default::default();
+    };
+    let folder = version_json
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    detect(&data, folder)
 }
 
 pub fn parse_curseforge_metadata(path: &Path) -> Option<(String, String, String, String)> {
-    let manifest = path.join("manifest.json");
-    if !manifest.is_file() {
-        return None;
-    }
-
-    let content = fs::read_to_string(&manifest).ok()?;
-    let data: serde_json::Value = serde_json::from_str(&content).ok()?;
-    let minecraft = data.get("minecraft")?;
-    let version = minecraft.get("version")?.as_str()?.to_string();
-
-    let mut loader = if !version.is_empty() { "Vanilla".to_string() } else { "Not detected".to_string() };
-    let mut loader_version = String::new();
-
-    if let Some(mod_loaders) = minecraft.get("modLoaders").and_then(|m| m.as_array()) {
-        for item in mod_loaders {
-            if let Some(id) = item.get("id").and_then(|i| i.as_str()) {
-                let id_lower = id.to_lowercase();
-                let markers = [
-                    ("fabric-loader", "Fabric"),
-                    ("quilt-loader", "Quilt"),
-                    ("neoforge", "NeoForge"),
-                    ("forge", "Forge"),
-                ];
-
-                let mut matched = false;
-                for (marker, name) in &markers {
-                    if id_lower == *marker || id_lower.starts_with(&format!("{}-", marker)) {
-                        loader = name.to_string();
-                        loader_version = id[marker.len()..].trim_start_matches('-').to_string();
-                        matched = true;
-                        break;
-                    }
+    for name in ["minecraftinstance.json", "manifest.json"] {
+        let Some(data) = json(&path.join(name)) else {
+            continue;
+        };
+        if data.get("minecraft").is_none()
+            && data.get("baseModLoader").is_none()
+            && data.get("gameVersion").is_none()
+        {
+            continue;
+        }
+        let (game, loader, build) = detect(&data, "");
+        if !game.is_empty() {
+            return Some((
+                game,
+                loader,
+                build,
+                if name == "manifest.json" {
+                    "Metadata read from CurseForge manifest.json"
+                } else {
+                    "Metadata read from environment JSON"
                 }
-                if !matched {
-                    if let Some((l, v)) = id.split_once('-') {
-                        loader = l.to_string();
-                        loader_version = v.to_string();
-                    } else {
-                        loader = id.to_string();
-                    }
-                }
-                break;
-            }
+                .into(),
+            ));
         }
     }
+    None
+}
 
-    if version.is_empty() {
+fn official_profile(path: &Path) -> Option<Detected> {
+    let data = json(&path.join("launcher_profiles.json"))?;
+    let profiles = data["profiles"].as_object()?;
+    let profile = profiles.get(field(&data, "/selectedProfile")).or_else(|| {
+        let mut local = profiles
+            .values()
+            .filter(|v| !field(v, "/lastVersionId").is_empty() && field(v, "/gameDir").is_empty());
+        let only = local.next()?;
+        local.next().is_none().then_some(only)
+    })?;
+    let game_dir = field(profile, "/gameDir");
+    if !game_dir.is_empty() && Path::new(game_dir) != path {
         return None;
     }
-
-    Some((
-        version,
-        loader,
-        loader_version,
-        "Metadata read from CurseForge manifest.json".to_string(),
-    ))
+    let id = field(profile, "/lastVersionId");
+    if id.is_empty() || id.contains(['/', '\\', ':']) || matches!(id, "." | "..") {
+        return None;
+    }
+    let file = path.join("versions").join(id).join(format!("{id}.json"));
+    let meta = json(&file).unwrap_or_else(|| profile.clone());
+    let found = detect(&meta, id);
+    (!found.0.is_empty()).then_some(found)
 }
 
 pub fn metadata_for_environment(path: &Path) -> (String, String, String, String) {
     if let Some(cf) = parse_curseforge_metadata(path) {
         return cf;
     }
-
-    let direct_jsons = list_json_files(path);
-    let mut files = direct_jsons;
-    if files.is_empty() {
-        let nested_versions = path.join("versions");
-        if nested_versions.is_dir() {
-            if let Ok(entries) = fs::read_dir(&nested_versions) {
-                for entry in entries.filter_map(|e| e.ok()) {
-                    let sub = entry.path();
-                    if sub.is_dir() {
-                        files.extend(list_json_files(&sub));
-                    }
-                }
-            }
+    if let Some(data) = json(&path.join("mmc-pack.json")) {
+        let (game, loader, build) = detect(
+            &data,
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default(),
+        );
+        if !game.is_empty() {
+            return (game, loader, build, "Ready to check".into());
         }
     }
-
-    let detected: Vec<(String, String, String)> = files
-        .iter()
-        .map(|f| parse_version_metadata(f))
-        .filter(|(ver, _, _)| !ver.is_empty() && ver != "Not detected")
-        .collect();
-
-    if !detected.is_empty() {
-        let mut versions: Vec<String> = detected.iter().map(|(v, _, _)| v.clone()).collect();
-        versions.dedup();
-        let mut loaders: Vec<String> = detected.iter().map(|(_, l, _)| l.clone()).collect();
-        loaders.dedup();
-
-        let version = if versions.len() == 1 {
-            versions[0].clone()
-        } else {
-            format!("Multiple versions ({})", versions.len())
-        };
-
-        let loader = if loaders.len() == 1 {
-            loaders[0].clone()
-        } else {
-            "Mixed".to_string()
-        };
-
-        let mut loader_versions: Vec<String> = detected
-            .iter()
-            .filter(|(_, l, v)| l == &loader && !v.is_empty())
-            .map(|(_, _, v)| v.clone())
-            .collect();
-        loader_versions.dedup();
-        let loader_version_str = loader_versions.into_iter().take(3).collect::<Vec<_>>().join(", ");
-
+    if let Some((game, loader, build)) = official_profile(path) {
         return (
-            version,
+            game,
             loader,
-            loader_version_str,
-            "Metadata read from environment JSON".to_string(),
+            build,
+            "Metadata read from environment JSON".into(),
         );
     }
-
-    let folder_name = path
+    let folder = path
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or("");
-    let guessed_ver = guess_minecraft_version(folder_name);
-    let (guessed_loader, guessed_loader_ver) = guess_loader(folder_name);
-
-    if !guessed_ver.is_empty() {
-        let final_loader = if guessed_loader.is_empty() { "Vanilla".to_string() } else { guessed_loader };
-        return (
-            guessed_ver,
-            final_loader,
-            guessed_loader_ver,
-            "Version detected from folder name".to_string(),
-        );
+        .unwrap_or_default();
+    let mut detected: Vec<_> = list_json_files(path)
+        .iter()
+        .filter_map(|p| json(p))
+        .map(|d| detect(&d, ""))
+        .filter(|t| !t.0.is_empty() || !t.1.is_empty())
+        .collect();
+    let loader_hint = detected
+        .iter()
+        .find(|d| !d.1.is_empty() && d.1 != "Vanilla")
+        .cloned();
+    detected.retain(|d| !d.0.is_empty());
+    if detected.is_empty()
+        && let Ok(entries) = fs::read_dir(path.join("versions"))
+    {
+        for entry in entries.flatten() {
+            detected.extend(
+                list_json_files(&entry.path())
+                    .iter()
+                    .map(|f| parse_version_metadata(f))
+                    .filter(|t| !t.0.is_empty()),
+            );
+        }
     }
-
+    if detected.is_empty() {
+        let (game, mut loader, mut build) = detect(&Value::Null, folder);
+        if let Some((_, name, version)) = loader_hint {
+            loader = name;
+            build = version;
+        }
+        let status = if game.is_empty() {
+            "Version not detected; check the folder metadata"
+        } else {
+            "Version detected from folder name"
+        };
+        return (game, loader, build, status.into());
+    }
+    let (version, mut loader, mut build) = detected[0].clone();
+    if detected.iter().any(|t| t.0 != version) {
+        let status = "Multiple versions found in the folder; choose a separate environment for precise management";
+        return (String::new(), "Mixed".into(), String::new(), status.into());
+    }
+    if detected.iter().any(|t| t.1 != loader) {
+        loader = "Mixed".into();
+    }
+    if detected.iter().any(|t| t.2 != build) {
+        build.clear();
+    }
+    if loader == "Vanilla" {
+        if let Some((_, name, version)) = loader_hint {
+            loader = name;
+            build = version;
+        } else if let (name, version) = guess_loader(folder)
+            && !name.is_empty()
+        {
+            loader = name;
+            build = version;
+        }
+    }
     (
-        "Not detected".to_string(),
-        "Not detected".to_string(),
-        String::new(),
-        "Version not detected; check the folder metadata".to_string(),
+        version,
+        loader,
+        build,
+        "Metadata read from environment JSON".into(),
     )
 }

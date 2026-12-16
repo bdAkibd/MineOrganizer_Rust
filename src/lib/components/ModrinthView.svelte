@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LatestRequest, installFile, matchingVersions } from '$lib/modrinthSelection';
   import { untrack } from 'svelte';
   import { appState } from '$lib/store.svelte';
   import { t } from '$lib/i18n.svelte';
@@ -56,32 +57,34 @@
   let downloadingVersionId = $state<string | null>(null);
   let downloadingProjectIds = $state<string[]>([]);
 
+  const filters = $derived(JSON.stringify([appState.modrinthVersion, appState.modrinthLoader]));
+  const versionRequests = new LatestRequest();
+  let showAllVersions = $state(false);
+
+  function showEmptyVersions(project: ModrinthSearchResult) {
+    versionRequests.begin();
+    selectedProject = project;
+    projectVersions = [];
+    showAllVersions = false;
+    versionsError = null;
+    isLoadingVersions = false;
+  }
+
   async function handleQuickDownload(project: ModrinthSearchResult) {
     if (downloadingProjectIds.includes(project.project_id)) return;
     downloadingProjectIds = [...downloadingProjectIds, project.project_id];
 
     try {
-      // 1. Fetch versions for current filters
-      let versions = await getProjectVersions(
-        project.project_id,
-        appState.modrinthLoader,
-        appState.modrinthVersion
-      );
-
-      // If no versions match current strict filters, fallback to 'all'
-      if (!versions || versions.length === 0) {
-        versions = await getProjectVersions(project.project_id, 'all', 'all');
-      }
-
-      if (!versions || versions.length === 0) {
-        appState.showToast(t('No versions available for download'), 'error');
-        return;
-      }
-
-      const latestVer = versions[0];
-      const file = latestVer.files.find((f) => f.primary) || latestVer.files[0];
+      const requested = filters;
+      const loader = appState.modrinthLoader;
+      const game = appState.modrinthVersion;
+      const versions = await getProjectVersions(project.project_id, loader, game);
+      if (requested !== filters) return;
+      const [latestVer] = matchingVersions(versions, project.project_id, loader, game);
+      const file = latestVer && installFile(latestVer);
       if (!file) {
-        appState.showToast(t('No downloadable file in latest version'), 'error');
+        if (!selectedProject) showEmptyVersions(project);
+        else appState.showToast(t('no_matching_files'), 'info');
         return;
       }
 
@@ -130,9 +133,11 @@
   }
 
   async function handleSearch(newPage: number = 1, checkConnectivityFirst: boolean = false) {
-    if (appState.modrinthIsSearching) return;
-
-    appState.lastSearchVersion = appState.modrinthVersion;
+    const current = appState.searches.begin();
+    const query = appState.modrinthQuery;
+    const loader = appState.modrinthLoader;
+    const game = appState.modrinthVersion;
+    appState.lastSearchFilters = filters;
     appState.modrinthPage = newPage;
     appState.modrinthIsSearching = true;
     appState.modrinthError = null;
@@ -141,6 +146,7 @@
     try {
       if (checkConnectivityFirst) {
         const status = await checkModrinthConnection();
+        if (!current()) return;
         if (!status.reachable) {
           appState.modrinthIsOffline = status.offline;
           appState.modrinthError = status.offline
@@ -152,20 +158,15 @@
       }
 
       const offset = (newPage - 1) * pageSize;
-      appState.lastSearchVersion = appState.modrinthVersion;
-      const res = await searchModrinth(
-        appState.modrinthQuery,
-        appState.modrinthLoader,
-        appState.modrinthVersion,
-        pageSize,
-        offset
-      );
+      const res = await searchModrinth(query, loader, game, pageSize, offset);
+      if (!current()) return;
       appState.modrinthResults = res.hits;
       appState.modrinthTotalHits = res.total_hits;
       appState.modrinthError = null;
       appState.modrinthIsOffline = false;
       appState.modrinthInitialized = true;
     } catch (e: any) {
+      if (!current()) return;
       const offline = isNetworkError(e);
       appState.modrinthIsOffline = offline;
       appState.modrinthError = offline
@@ -173,7 +174,7 @@
         : `${t('Error connecting to Modrinth')}: ${e?.message || e}`;
       appState.modrinthInitialized = true;
     } finally {
-      appState.modrinthIsSearching = false;
+      if (current()) appState.modrinthIsSearching = false;
     }
   }
 
@@ -189,29 +190,30 @@
     }
   }
 
-  async function handleOpenVersions(project: ModrinthSearchResult) {
+  async function handleOpenVersions(project: ModrinthSearchResult, all = false) {
+    const current = versionRequests.begin();
     selectedProject = project;
+    showAllVersions = all;
     isLoadingVersions = true;
     versionsError = null;
     projectVersions = [];
+    const loader = all ? 'all' : appState.modrinthLoader;
+    const game = all ? 'all' : appState.modrinthVersion;
     try {
-      const versions = await getProjectVersions(
-        project.project_id,
-        appState.modrinthLoader,
-        appState.modrinthVersion
-      );
-      projectVersions = versions;
+      const versions = await getProjectVersions(project.project_id, loader, game);
+      if (current()) projectVersions = matchingVersions(versions, project.project_id, loader, game);
     } catch (e: any) {
+      if (!current()) return;
       versionsError = isNetworkError(e)
         ? t('No internet connection or Modrinth is unreachable.')
         : `${t('Error loading versions')}: ${e?.message || e}`;
     } finally {
-      isLoadingVersions = false;
+      if (current()) isLoadingVersions = false;
     }
   }
 
   async function handleDownload(ver: ModrinthVersion) {
-    const file = ver.files.find((f) => f.primary) || ver.files[0];
+    const file = installFile(ver);
     if (!file) {
       appState.showToast(t('No downloadable file in latest version'), 'error');
       return;
@@ -235,11 +237,12 @@
     }
   }
 
-  // If the default changed during a request, search again once it completes.
   $effect(() => {
-    if (appState.modrinthIsSearching) return;
-    if (!appState.modrinthInitialized || appState.lastSearchVersion !== appState.modrinthVersion) {
-      untrack(() => void handleSearch(1, !appState.modrinthInitialized));
+    if (appState.lastSearchFilters !== filters) {
+      untrack(() => {
+        void handleSearch(1, !appState.modrinthInitialized);
+        if (selectedProject && !showAllVersions) void handleOpenVersions(selectedProject);
+      });
     }
   });
 </script>
@@ -261,7 +264,6 @@
 
       <button
         onclick={() => handleSearch(1)}
-        disabled={appState.modrinthIsSearching}
         class="px-4 py-2 bg-violet-600 hover:bg-violet-500 text-white rounded-lg text-xs font-semibold transition-colors shrink-0 shadow-md shadow-violet-950/40 disabled:opacity-60"
       >
         {appState.modrinthIsSearching ? t('Searching...') : t('Search')}
@@ -271,8 +273,8 @@
     <!-- Filter dropdowns -->
     <div class="flex items-center gap-2">
       <select
-        bind:value={appState.modrinthLoader}
-        onchange={() => handleSearch(1)}
+        value={appState.modrinthLoader}
+        onchange={(e) => (appState.explicitModrinthLoader = e.currentTarget.value)}
         class="bg-zinc-900 border border-zinc-700 text-xs text-zinc-300 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-500"
       >
         <option value="all">{t('All Loaders')}</option>
@@ -480,7 +482,7 @@
         {/if}
         <div class="truncate">
           <h3 class="font-bold text-sm text-zinc-100 truncate">{selectedProject.title}</h3>
-          <p class="text-[11px] text-zinc-500 font-mono">{t('Releases & Versions')}</p>
+          <p class="text-[11px] text-zinc-500 font-mono">{t(showAllVersions ? 'All Versions' : 'Releases & Versions')}</p>
         </div>
       </div>
 
@@ -503,7 +505,7 @@
           <p class="text-xs text-amber-200">{versionsError}</p>
           <button
             type="button"
-            onclick={() => selectedProject && handleOpenVersions(selectedProject)}
+            onclick={() => selectedProject && handleOpenVersions(selectedProject, showAllVersions)}
             class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition-colors"
           >
             <RefreshCw class="w-3.5 h-3.5" />
@@ -511,7 +513,15 @@
           </button>
         </div>
       {:else if projectVersions.length === 0}
-        <div class="p-8 text-center text-zinc-400">{t('No versions found for selected filters.')}</div>
+        <div class="p-8 text-center text-zinc-400 space-y-3">
+          <p>{t(showAllVersions ? 'No versions available for download' : 'no_matching_files')}</p>
+          {#if !showAllVersions && (appState.modrinthLoader !== 'all' || appState.modrinthVersion !== 'all')}
+            <button class="px-3 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs"
+              onclick={() => selectedProject && handleOpenVersions(selectedProject, true)}>
+              {t('show_all_versions')}
+            </button>
+          {/if}
+        </div>
       {:else}
         {#each projectVersions as ver}
           {@const isDownloading = downloadingVersionId === ver.version_id}

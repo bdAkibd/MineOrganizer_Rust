@@ -1,8 +1,8 @@
+pub use super::updates::{Channel, ModUpdateInfo, check_mod_updates};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Digest, Sha512};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
@@ -95,19 +95,6 @@ pub struct ModrinthVersion {
     #[serde(default)]
     pub dependencies: Vec<ModrinthDependency>,
     #[serde(default)]
-    pub changelog: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ModUpdateInfo {
-    pub file_hash: String,
-    pub mod_name: String,
-    pub current_version: String,
-    pub new_version_number: String,
-    pub new_version_name: String,
-    pub download_url: String,
-    pub filename: String,
-    pub size: u64,
     pub changelog: String,
 }
 
@@ -533,126 +520,54 @@ pub(super) fn parse_version(item: &serde_json::Value) -> ModrinthVersion {
     }
 }
 
-/// Check Modrinth for newer versions of the specified file hashes.
-pub async fn check_mod_updates(
-    file_hashes: &[String],
-    loader: &str,
-    minecraft_version: &str,
-) -> Result<Vec<ModUpdateInfo>, String> {
-    if file_hashes.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let client = create_client()?;
-    let mut payload = serde_json::json!({
-        "hashes": file_hashes,
-        "algorithm": "sha1"
-    });
-
-    let ldr_clean = loader.trim().to_lowercase();
-    if !ldr_clean.is_empty() && ldr_clean != "all" && ldr_clean != "—" {
-        payload["loaders"] = serde_json::json!([ldr_clean]);
-    }
-
-    let mc_clean = minecraft_version.trim();
-    if !mc_clean.is_empty() && mc_clean != "all" && mc_clean != "—" {
-        payload["game_versions"] = serde_json::json!([mc_clean]);
-    }
-
-    let res = client
-        .post("https://api.modrinth.com/v2/version_files/update")
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|e| format_reqwest_error("Mod update check request failed", &e))?;
-
-    if !res.status().is_success() {
-        return Err(format!("Modrinth API error: status {}", res.status()));
-    }
-
-    let data: HashMap<String, serde_json::Value> = res
-        .json()
-        .await
-        .map_err(|e| format!("Failed to parse update check response: {}", e))?;
-
-    let mut updates = Vec::new();
-    for (hash, val) in data {
-        let name = val
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        let version_number = val
-            .get("version_number")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        let changelog = val
-            .get("changelog")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-
-        let files = val.get("files").and_then(|f| f.as_array());
-        if let Some(f_arr) = files {
-            if let Some(first_file) = f_arr
-                .iter()
-                .find(|f| f.get("primary").and_then(|p| p.as_bool()).unwrap_or(false))
-                .or_else(|| f_arr.first())
-            {
-                let download_url = first_file
-                    .get("url")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let filename = first_file
-                    .get("filename")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let size = first_file.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
-
-                updates.push(ModUpdateInfo {
-                    file_hash: hash,
-                    mod_name: name.clone(),
-                    current_version: "".to_string(),
-                    new_version_number: version_number,
-                    new_version_name: name,
-                    download_url,
-                    filename,
-                    size,
-                    changelog,
-                });
-            }
+fn valid_jar(path: &Path) -> bool {
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let Ok(mut jar) = zip::ZipArchive::new(file) else {
+        return false;
+    };
+    // Check entry data and CRC off the async executor, with a bounded expansion.
+    let mut remaining = 1024 * 1024 * 1024u64;
+    let mut nonempty = false;
+    for i in 0..jar.len() {
+        let Ok(entry) = jar.by_index(i) else {
+            return false;
+        };
+        let size = entry.size();
+        if size > remaining {
+            return false;
         }
+        if entry.is_dir() {
+            continue;
+        }
+        let mut reader = std::io::Read::take(entry, size + 1);
+        if std::io::copy(&mut reader, &mut std::io::sink()).ok() != Some(size) {
+            return false;
+        }
+        nonempty |= size > 0;
+        remaining -= size;
     }
-
-    Ok(updates)
-}
-
-pub async fn download_file(url: &str, destination: &Path) -> Result<PathBuf, String> {
-    download_to(url, destination, None).await
+    nonempty
 }
 
 pub async fn download_verified(
     file: &ModrinthVersionFile,
     destination: &Path,
 ) -> Result<PathBuf, String> {
-    download_to(&file.url, destination, Some(file)).await
-}
-
-async fn download_to(
-    url: &str,
-    destination: &Path,
-    expected: Option<&ModrinthVersionFile>,
-) -> Result<PathBuf, String> {
+    if destination.file_name().and_then(|n| n.to_str()) != Some(file.filename.as_str())
+        || file.size == 0
+        || (file.sha1.is_empty() && file.sha512.is_empty())
+    {
+        return Err("download_hash_mismatch".into());
+    }
     if let Some(parent) = destination.parent() {
         tokio::fs::create_dir_all(parent)
             .await
             .map_err(|e| e.to_string())?;
     }
     let response = create_download_client()?
-        .get(url)
+        .get(&file.url)
         .send()
         .await
         .map_err(|e| format_reqwest_error("Download request failed", &e))?
@@ -669,22 +584,32 @@ async fn download_to(
         let mut size = 0u64;
         while let Some(item) = stream.next().await {
             let bytes = item.map_err(|e| format_reqwest_error("Download failed", &e))?;
-            if expected.is_some() {
-                sha1.update(&bytes);
-                sha512.update(&bytes);
-                size += bytes.len() as u64;
+            size += bytes.len() as u64;
+            if size > file.size {
+                return Err("download_hash_mismatch".into());
             }
+            sha1.update(&bytes);
+            sha512.update(&bytes);
             output.write_all(&bytes).await.map_err(|e| e.to_string())?;
         }
         output.flush().await.map_err(|e| e.to_string())?;
         drop(output);
-        if let Some(file) = expected
-            && (size != file.size
-                || !hex::encode(sha1.finalize()).eq_ignore_ascii_case(&file.sha1)
-                || (!file.sha512.is_empty()
-                    && !hex::encode(sha512.finalize()).eq_ignore_ascii_case(&file.sha512)))
+        if size != file.size
+            || (!file.sha1.is_empty()
+                && !hex::encode(sha1.finalize()).eq_ignore_ascii_case(&file.sha1))
+            || (!file.sha512.is_empty()
+                && !hex::encode(sha512.finalize()).eq_ignore_ascii_case(&file.sha512))
         {
             return Err("download_hash_mismatch".into());
+        }
+        if file.filename.to_ascii_lowercase().ends_with(".jar") {
+            let path = temp.clone();
+            if !tokio::task::spawn_blocking(move || valid_jar(&path))
+                .await
+                .unwrap_or(false)
+            {
+                return Err("invalid_jar".into());
+            }
         }
         tokio::fs::rename(&temp, destination)
             .await

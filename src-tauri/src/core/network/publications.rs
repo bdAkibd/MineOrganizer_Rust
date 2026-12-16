@@ -243,7 +243,7 @@ async fn lookup_at(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::core::network::modrinth::{ModrinthVersionFile, download_verified};
     use crate::core::scanners::mod_parser::scan_mods_dir_parallel;
@@ -254,7 +254,14 @@ mod tests {
     };
     const FIXTURE: &str = include_str!("../../../tests/fixtures/modrinth_version_files.json");
 
-    async fn serve(status: u16, body: &'static str) -> (String, tokio::task::JoinHandle<String>) {
+    pub(crate) async fn serve(
+        status: u16,
+        body: &'static str,
+    ) -> (String, tokio::task::JoinHandle<String>) {
+        serve_bytes(status, body.as_bytes().to_vec()).await
+    }
+
+    async fn serve_bytes(status: u16, body: Vec<u8>) -> (String, tokio::task::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let reply = tokio::spawn(async move {
@@ -278,10 +285,11 @@ mod tests {
                 }
             };
             let response = format!(
-                "HTTP/1.1 {status} Test\r\nRetry-After: 30\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status} Test\r\nRetry-After: 30\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
             );
             socket.write_all(response.as_bytes()).await.unwrap();
+            socket.write_all(&body).await.unwrap();
             request
         });
         (endpoint, reply)
@@ -424,8 +432,29 @@ mod tests {
         assert_eq!(fs::read(&dest).await.unwrap(), b"installed");
         file.sha1 = "a9993e364706816aba3e25717850c26c9cd0d89d".into();
         file.url = serve(200, "abc").await.0;
+        assert_eq!(
+            download_verified(&file, &dest).await.unwrap_err(),
+            "invalid_jar"
+        );
+        assert_eq!(fs::read(&dest).await.unwrap(), b"installed");
+        use sha2::{Digest, Sha512};
+        use std::io::{Cursor, Write};
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"{}").unwrap();
+        let body = zip.finish().unwrap().into_inner();
+        file.size = body.len() as u64;
+        file.sha1.clear();
+        file.sha512 = hex::encode(Sha512::digest(&body));
+        file.url = serve_bytes(200, body.clone()).await.0;
+        assert!(
+            download_verified(&file, &dir.path().join("wrong.jar"))
+                .await
+                .is_err()
+        );
         download_verified(&file, &dest).await.unwrap();
-        assert_eq!(fs::read(&dest).await.unwrap(), b"abc");
+        assert_eq!(fs::read(&dest).await.unwrap(), body);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

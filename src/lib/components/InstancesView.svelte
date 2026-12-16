@@ -171,10 +171,10 @@
             <!-- Badges (MC, Loader, Status) -->
             <div class="flex flex-wrap items-center gap-1.5 text-xs">
               <span class="px-2 py-0.5 rounded bg-zinc-800/80 border border-zinc-700/60 text-zinc-300 font-mono text-[11px]">
-                MC {inst.minecraft_version === 'Not detected' ? t('Not detected') : inst.minecraft_version}
+                MC {detectedVersion(inst.minecraft_version) || t('Not detected')}
               </span>
               <span class="px-2 py-0.5 rounded bg-violet-500/10 border border-violet-500/20 text-violet-300 font-medium text-[11px]">
-                {t(inst.loader)} {inst.loader_version ? `(${inst.loader_version})` : ''}
+                {t(inst.loader || 'Not detected')} {inst.loader_version ? `(${inst.loader_version})` : ''}
               </span>
             </div>
 

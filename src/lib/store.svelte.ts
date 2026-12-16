@@ -1,4 +1,5 @@
 import { bundledCatalog, detectedVersion, latestRelease, searchVersion, type MinecraftCatalog } from './minecraftVersions';
+import { LatestRequest } from './modrinthSelection';
 import * as api from './api';
 import { i18n } from './i18n.svelte';
 import type {
@@ -100,22 +101,37 @@ class AppState {
 
   // Modrinth Browser Session State (persists across tab switches)
   modrinthQuery = $state<string>('');
-  modrinthLoader = $state<string>('fabric');
+  readonly searches = new LatestRequest();
+  explicitModrinthLoader = $state<string | null>(null);
+  modrinthLoader = $derived.by(() => {
+    const loader = this.profileLoader(this.activeProfile)?.toLowerCase();
+    return this.explicitModrinthLoader ?? (loader && ['fabric', 'forge', 'quilt', 'neoforge'].includes(loader) ? loader : 'fabric');
+  });
   catalog = $state.raw<MinecraftCatalog>(bundledCatalog);
   catalogBusy = $state(false);
   catalogFailed = $state(false);
   catalogCached = $state(false);
   explicitModrinthVersion = $state<string | null>(null);
-  lastSearchVersion = $state<string | null>(null);
+  lastSearchFilters = $state<string | null>(null);
   latestRelease = $derived(latestRelease(this.catalog.versions));
   modrinthVersion = $derived.by(() => searchVersion(
     this.explicitModrinthVersion, this.profileVersion(this.activeProfile), this.latestRelease
   ));
 
+  private linkedInstance(profile: Profile) {
+    return this.instances.find(i => i.id === profile.instance_id) ??
+      this.instances.find(i => i.path === profile.instance_path);
+  }
+
   profileVersion(profile: Profile | null) {
     if (!profile) return null;
-    const linked = this.instances.find(i => i.id === profile.instance_id || i.path === profile.instance_path);
-    return detectedVersion(profile.minecraft_version) ?? detectedVersion(linked?.minecraft_version);
+    return detectedVersion(profile.minecraft_version) ?? detectedVersion(this.linkedInstance(profile)?.minecraft_version);
+  }
+
+  profileLoader(profile: Profile | null) {
+    if (!profile) return null;
+    const loader = detectedVersion(profile.loader);
+    return loader && loader !== 'Mixed' ? loader : detectedVersion(this.linkedInstance(profile)?.loader);
   }
 
   async loadCatalog() {
@@ -367,7 +383,7 @@ class AppState {
       instance_id: instance?.id || null,
       instance_path: instance?.path || null,
       minecraft_version: detectedVersion(version) ?? detectedVersion(instance?.minecraft_version),
-      loader: instance?.loader || 'Fabric',
+      loader: instance?.loader || null,
       loader_version: instance?.loader_version || null,
       enabled_mod_hashes: [],
       enabled_resourcepack_hashes: [],

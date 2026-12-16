@@ -624,5 +624,11 @@
   "no_target": "No target Minecraft version",
   "loader_unconfirmed": "Loader support unconfirmed",
   "duplicate_id": "Duplicate mod ID",
-  "conflicts_with": "Conflicts with"
+  "conflicts_with": "Conflicts with",
+  "unknown_target": "Select a profile with a known Minecraft version and mod loader.",
+  "update_not_found": "This file was not found on Modrinth.",
+  "no_matching_files": "No files match the selected Minecraft version and loader.",
+  "show_all_versions": "Show all versions",
+  "update_channel": "Update channel",
+  "invalid_jar": "The downloaded JAR is invalid or damaged."
 }

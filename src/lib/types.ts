@@ -197,15 +197,13 @@ export interface ModrinthVersion {
   changelog: string;
 }
 
+export type UpdateChannel = 'release' | 'beta' | 'alpha';
+
 export interface ModUpdateInfo {
   file_hash: string;
-  mod_name: string;
+  status: 'current' | 'available' | 'not_found' | 'no_match' | 'network_error' | 'unknown_target';
   current_version: string;
   new_version_number: string;
-  new_version_name: string;
-  download_url: string;
-  filename: string;
-  size: number;
   changelog: string;
 }
 

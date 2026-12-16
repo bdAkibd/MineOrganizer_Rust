@@ -5,7 +5,7 @@ use std::path::Path;
 use tauri::command;
 
 use crate::core::network::modrinth::{
-    ModUpdateInfo, ModrinthConnectivityStatus, ModrinthSearchResponse, ModrinthVersion,
+    Channel, ModUpdateInfo, ModrinthConnectivityStatus, ModrinthSearchResponse, ModrinthVersion,
     check_mod_updates, check_modrinth_connectivity, download_verified, get_project_versions,
     search_modrinth,
 };
@@ -53,7 +53,9 @@ pub async fn download_modrinth_file_cmd(
     let publication = Publication::from_version(&version, &hash)?;
     let dest_path = Path::new(&destination_dir).join(&filename);
     let downloaded = download_verified(file, &dest_path).await?;
-    if let Err(e) = publications::remember(hash, publication).await {
+    if !hash.is_empty()
+        && let Err(e) = publications::remember(hash, publication).await
+    {
         eprintln!("Publication cache: {e}");
     }
     Ok(downloaded.to_string_lossy().to_string())
@@ -64,8 +66,9 @@ pub async fn check_mod_updates_cmd(
     file_hashes: Vec<String>,
     loader: String,
     minecraft_version: String,
+    channel: Channel,
 ) -> Result<Vec<ModUpdateInfo>, String> {
-    check_mod_updates(&file_hashes, &loader, &minecraft_version).await
+    check_mod_updates(&file_hashes, &loader, &minecraft_version, channel).await
 }
 
 #[command]

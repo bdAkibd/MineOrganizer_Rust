@@ -598,5 +598,11 @@
   "no_target": "Minecraft のバージョン未選択",
   "loader_unconfirmed": "ローダー対応未確認",
   "duplicate_id": "Mod ID の重複",
-  "conflicts_with": "競合相手"
+  "conflicts_with": "競合相手",
+  "unknown_target": "Minecraft のバージョンとローダーが判明しているプロファイルを選択してください。",
+  "update_not_found": "このファイルは Modrinth に見つかりませんでした。",
+  "no_matching_files": "選択した Minecraft のバージョンとローダーに合うファイルがありません。",
+  "show_all_versions": "すべてのバージョンを表示",
+  "update_channel": "更新チャンネル",
+  "invalid_jar": "ダウンロードした JAR は無効か破損しています。"
 }

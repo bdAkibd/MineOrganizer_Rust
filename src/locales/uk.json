@@ -598,5 +598,11 @@
   "no_target": "Не вибрано версію Minecraft",
   "loader_unconfirmed": "Підтримку завантажувача не підтверджено",
   "duplicate_id": "Повторний ID мода",
-  "conflicts_with": "Конфліктує з"
+  "conflicts_with": "Конфліктує з",
+  "unknown_target": "Виберіть профіль із відомою версією Minecraft та завантажувачем.",
+  "update_not_found": "Файл не знайдено на Modrinth.",
+  "no_matching_files": "Для вибраної версії Minecraft і завантажувача відповідних файлів не знайдено.",
+  "show_all_versions": "Показати всі версії",
+  "update_channel": "Канал оновлень",
+  "invalid_jar": "Завантажений JAR недійсний або пошкоджений."
 }

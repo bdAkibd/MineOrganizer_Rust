@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-use crate::core::network::modrinth::download_file;
+use crate::core::network::modrinth::{ModrinthVersionFile, download_verified};
 use crate::core::scanners::mod_parser::parse_mod_jar;
 use crate::models::mod_file::ModFile;
 use crate::models::profile::Profile;
@@ -151,7 +151,7 @@ pub fn inspect_modpack(archive_path: &Path) -> Result<ModpackInspectResult, Stri
                     }
                     if let Some(deps) = val.get("dependencies").and_then(|d| d.as_object()) {
                         result.minecraft_version = deps.get("minecraft").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                        for ldr in &["fabric-loader", "forge", "neoforge", "quilt-loader"] {
+                        for ldr in &["fabric-loader", "neoforge", "forge", "quilt-loader"] {
                             if let Some(ver) = deps.get(*ldr).and_then(|v| v.as_str()) {
                                 result.loader = ldr.replace("-loader", "");
                                 result.loader_version = ver.to_string();
@@ -182,24 +182,15 @@ pub fn inspect_modpack(archive_path: &Path) -> Result<ModpackInspectResult, Stri
                     }
                     if let Some(mc) = val.get("minecraft") {
                         result.minecraft_version = mc.get("version").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                        if let Some(loaders) = mc.get("modLoaders").and_then(|l| l.as_array()) {
-                            if let Some(first) = loaders.first().and_then(|m| m.get("id")).and_then(|id| id.as_str()) {
-                                let lower = first.to_lowercase();
-                                if lower.contains("fabric") {
-                                    result.loader = "Fabric".to_string();
-                                } else if lower.contains("forge") {
-                                    result.loader = "Forge".to_string();
-                                } else if lower.contains("neoforge") {
-                                    result.loader = "NeoForge".to_string();
-                                } else if lower.contains("quilt") {
-                                    result.loader = "Quilt".to_string();
-                                }
-                            }
-                        }
+                        (result.loader, result.loader_version) = crate::core::scanners::launchers::primary_loader(mc);
                     }
                 }
             }
         }
+    }
+
+    if !crate::models::profile::is_version(&result.minecraft_version) {
+        result.minecraft_version.clear();
     }
 
     // Inspect entries
@@ -536,7 +527,15 @@ pub async fn import_modpack(
                                 if let Some(first_url) = dl_arr.first().and_then(|u| u.as_str()) {
                                     let dest = library_dir.join(&filename);
                                     if !dest.exists() {
-                                        if let Ok(downloaded) = download_file(first_url, &dest).await {
+                                        let expected = ModrinthVersionFile {
+                                            filename: filename.clone(),
+                                            url: first_url.to_owned(),
+                                            size: item["fileSize"].as_u64().unwrap_or_default(),
+                                            sha1: item["hashes"]["sha1"].as_str().unwrap_or_default().into(),
+                                            sha512: item["hashes"]["sha512"].as_str().unwrap_or_default().into(),
+                                            primary: true,
+                                        };
+                                        if let Ok(downloaded) = download_verified(&expected, &dest).await {
                                             if let Ok(parsed) = parse_mod_jar(&downloaded) {
                                                 if let Some(h) = parsed.sha256 {
                                                     imported_mod_hashes.push(h);

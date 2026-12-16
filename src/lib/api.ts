@@ -15,7 +15,7 @@ import type {
   ModrinthSearchResponse,
   ModrinthSearchResult,
   ModrinthVersion,
-  ModUpdateInfo,
+  ModUpdateInfo, UpdateChannel,
   Profile,
   SaveItem,
   AssetItem,
@@ -267,11 +267,13 @@ export async function downloadModrinthFile(
 
 export async function checkModUpdates(
   fileHashes: string[],
-  loader: string = '',
-  minecraftVersion: string = ''
+  loader: string,
+  minecraftVersion: string,
+  channel: UpdateChannel
 ): Promise<ModUpdateInfo[]> {
   return invoke<ModUpdateInfo[]>('check_mod_updates_cmd', {
     fileHashes,
+    channel,
     loader,
     minecraftVersion,
   });

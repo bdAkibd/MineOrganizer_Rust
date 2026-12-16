@@ -598,5 +598,11 @@
   "no_target": "Keine Minecraft-Zielversion",
   "loader_unconfirmed": "Loader-Unterstützung unbestätigt",
   "duplicate_id": "Doppelte Mod-ID",
-  "conflicts_with": "Konflikt mit"
+  "conflicts_with": "Konflikt mit",
+  "unknown_target": "Wähle ein Profil mit bekannter Minecraft-Version und bekanntem Modloader.",
+  "update_not_found": "Die Datei wurde auf Modrinth nicht gefunden.",
+  "no_matching_files": "Keine passenden Dateien für die gewählte Minecraft-Version und den Modloader gefunden.",
+  "show_all_versions": "Alle Versionen anzeigen",
+  "update_channel": "Update-Kanal",
+  "invalid_jar": "Die heruntergeladene JAR-Datei ist ungültig oder beschädigt."
 }

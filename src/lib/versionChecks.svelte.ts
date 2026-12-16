@@ -25,7 +25,7 @@ export function versionChecks(profile: () => Profile | null, filters = false, ac
     const p = profile();
     const context = {
       version: appState.profileVersion(p) ?? (!p ? appState.selectedMcVersion : null),
-      loader: p?.loader ?? (!p ? appState.selectedLoader : null),
+      loader: appState.profileLoader(p) ?? (!p ? appState.selectedLoader : null),
       loader_version: p?.loader_version,
       selected: p ? [...new Set([...p.enabled_mod_hashes, ...p.active_mods])] : undefined,
       filter_version: filters ? appState.selectedMcVersion : undefined,

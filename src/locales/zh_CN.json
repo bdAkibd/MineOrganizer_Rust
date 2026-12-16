@@ -598,5 +598,11 @@
   "no_target": "未选择 Minecraft 版本",
   "loader_unconfirmed": "尚未确认加载器支持",
   "duplicate_id": "重复的模组 ID",
-  "conflicts_with": "冲突对象"
+  "conflicts_with": "冲突对象",
+  "unknown_target": "请选择 Minecraft 版本和加载器已知的配置。",
+  "update_not_found": "在 Modrinth 上找不到此文件。",
+  "no_matching_files": "找不到适用于所选 Minecraft 版本和加载器的文件。",
+  "show_all_versions": "显示所有版本",
+  "update_channel": "更新通道",
+  "invalid_jar": "下载的 JAR 无效或已损坏。"
 }

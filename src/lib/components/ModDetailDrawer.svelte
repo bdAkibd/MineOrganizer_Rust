@@ -4,6 +4,8 @@
   import MinecraftVersionSelect from '$lib/components/MinecraftVersionSelect.svelte';
   import { appState } from '$lib/store.svelte';
   import { t } from '$lib/i18n.svelte';
+  import type { UpdateChannel } from '$lib/types';
+  import { LatestRequest } from '$lib/modrinthSelection';
   import { checkModUpdates, isNetworkError } from '$lib/api';
   import {
     X,
@@ -62,29 +64,51 @@
     appState.setModTagsFor(modHash, current);
   }
 
+  let channel = $state<UpdateChannel>('release');
+  const targetVersion = $derived(appState.profileVersion(appState.activeProfile));
+  const targetLoader = $derived(appState.profileLoader(appState.activeProfile));
+  const updateKey = $derived(JSON.stringify([modHash, targetVersion, targetLoader, channel]));
+  const checks = new LatestRequest();
+
+  $effect(() => {
+    void updateKey;
+    checks.begin();
+    isCheckingUpdates = false;
+    updateChangelog = null;
+  });
+
   async function handleCheckUpdate() {
     if (!mod) return;
+    if (!targetVersion || !targetLoader || targetLoader === 'Mixed') {
+      updateChangelog = t('unknown_target');
+      return;
+    }
+    if (report(mod)?.status === 'wrong_loader') {
+      updateChangelog = t('wrong_loader');
+      return;
+    }
+    const current = checks.begin();
     isCheckingUpdates = true;
     updateChangelog = null;
-
     try {
-      const hashes = [mod.sha1];
-      const updates = await checkModUpdates(hashes);
-      if (updates.length > 0) {
-        const up = updates[0];
-        updateChangelog = `${t('New Version Available')}: ${up.new_version_number}\n${up.changelog}`;
-        appState.showToast(`${t('Found update')}: ${up.new_version_number}`, 'success');
-      } else {
-        appState.showToast(t('You already have the latest version!'), 'info');
-      }
-    } catch (e: any) {
-      if (isNetworkError(e)) {
-        appState.showToast(t('No internet connection or Modrinth is unreachable.'), 'error');
-      } else {
-        appState.showToast(`${t('Error checking for updates.')} ${e?.message || e}`, 'error');
-      }
+      const [up] = await checkModUpdates([mod.sha1], targetLoader, targetVersion, channel);
+      if (!current()) return;
+      const labels = {
+        current: 'You already have the latest version!',
+        available: 'New Version Available',
+        not_found: 'update_not_found',
+        no_match: 'no_matching_files',
+        network_error: 'No internet connection or Modrinth is unreachable.',
+        unknown_target: 'unknown_target',
+      };
+      updateChangelog = up.status === 'available'
+        ? t(labels.available) + ' · ' + up.current_version + ' → ' + up.new_version_number + '\n' + up.changelog
+        : t(labels[up.status]);
+    } catch (e) {
+      if (current()) updateChangelog = t(isNetworkError(e)
+        ? 'No internet connection or Modrinth is unreachable.' : 'Error checking for updates.');
     } finally {
-      isCheckingUpdates = false;
+      if (current()) isCheckingUpdates = false;
     }
   }
 </script>
@@ -319,6 +343,15 @@
           </a>
         {/if}
 
+        <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+          <span>{targetVersion || t('Not detected')} · {targetLoader || t('Not detected')}</span>
+          <select aria-label={t('update_channel')} bind:value={channel}
+            class="rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-200 p-1.5">
+            <option value="release">{t('Release')}</option>
+            <option value="beta">{t('Release')} + {t('Beta')}</option>
+            <option value="alpha">{t('Release')} + {t('Beta')} + {t('Alpha')}</option>
+          </select>
+        </div>
         <button
           onclick={handleCheckUpdate}
           disabled={isCheckingUpdates}

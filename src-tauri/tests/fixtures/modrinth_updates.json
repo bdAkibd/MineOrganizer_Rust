@@ -1,0 +1,104 @@
+{
+  "be03b9eb570c1e9df7593e68623f0fecbd039460": {
+    "project_id": "nmDcB62a",
+    "id": "rPmgLeZC",
+    "version_number": "5.25.2+mc1.20.1",
+    "version_type": "release",
+    "date_published": "2025-12-08T02:42:13.107581Z",
+    "loaders": [
+      "fabric"
+    ],
+    "game_versions": [
+      "1.20.1"
+    ],
+    "files": [
+      {
+        "filename": "modernfix-fabric-5.25.2+mc1.20.1.jar",
+        "url": "https://cdn.modrinth.com/data/nmDcB62a/versions/rPmgLeZC/modernfix-fabric-5.25.2%2Bmc1.20.1.jar",
+        "hashes": {
+          "sha512": "878e39d182767ffd08ad6a3539fae780739129db133abe02b9b73dc3df6e1ac9ddbe509620356b0aae5e7bfbed535d0e18741703334317a16fefef820269da2d",
+          "sha1": "be03b9eb570c1e9df7593e68623f0fecbd039460"
+        },
+        "size": 545175,
+        "primary": true
+      }
+    ]
+  },
+  "7b971a4a1b529d5d2390ceb6eaa3255cd63cd62c": {
+    "project_id": "u6dRKJwZ",
+    "id": "XgC44Ayp",
+    "version_number": "15.75.0.244",
+    "version_type": "release",
+    "date_published": "2026-11-29T03:04:39.796879Z",
+    "loaders": [
+      "fabric"
+    ],
+    "game_versions": [
+      "1.20.1"
+    ],
+    "files": [
+      {
+        "filename": "jei-1.20.1-fabric-15.75.0.244.jar",
+        "url": "https://cdn.modrinth.com/data/u6dRKJwZ/versions/XgC44Ayp/jei-1.20.1-fabric-15.75.0.244.jar",
+        "hashes": {
+          "sha1": "945428f87f5eef82e85cb548193d2041cad1c411",
+          "sha512": "9e377e1bce6b8556deb989952bf1b978846e86272d0e0efb5f971a764f08f1205dbfa20c59f3c6c9c155fe35d726a24d2029ce21087345ea4865978497422392"
+        },
+        "size": 6669563,
+        "primary": true
+      }
+    ]
+  },
+  "9ff40c2c9c4d8c63e6c579f9918f1e5e78b6faef": {
+    "project_id": "sk9rgfiA",
+    "id": "kJkE9dfS",
+    "version_number": "0.3.25+mc1.20.1",
+    "version_type": "release",
+    "date_published": "2024-07-11T02:20:58.209322Z",
+    "loaders": [
+      "fabric"
+    ],
+    "game_versions": [
+      "1.20.1"
+    ],
+    "files": [
+      {
+        "filename": "embeddium-fabric-0.3.25+mc1.20.1.jar",
+        "url": "https://cdn.modrinth.com/data/sk9rgfiA/versions/kJkE9dfS/embeddium-fabric-0.3.25%2Bmc1.20.1.jar",
+        "hashes": {
+          "sha1": "9ff40c2c9c4d8c63e6c579f9918f1e5e78b6faef",
+          "sha512": "f7fdf23e685a3c0fa9e802e1541e58888e17d77521d4e52f04cec4a0b840b2eb2dbf615f65be74102645c4bc3aa6725cfcdcfd8a018e2dc1400dfb13de008271"
+        },
+        "size": 1414664,
+        "primary": true
+      }
+    ]
+  },
+  "4fa65e32dbf63a871a30fe8ec6fbff9a4b8d007d": {
+    "project_id": "lhGA9TYQ",
+    "id": "WbL7MStR",
+    "version_number": "9.2.14+fabric",
+    "version_type": "release",
+    "date_published": "2024-02-26T13:18:58.334386Z",
+    "loaders": [
+      "fabric",
+      "quilt"
+    ],
+    "game_versions": [
+      "1.20",
+      "1.20.1"
+    ],
+    "files": [
+      {
+        "filename": "architectury-9.2.14-fabric.jar",
+        "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/WbL7MStR/architectury-9.2.14-fabric.jar",
+        "hashes": {
+          "sha1": "4fa65e32dbf63a871a30fe8ec6fbff9a4b8d007d",
+          "sha512": "4cb8f009fd522d68a795d2cf5a657bdbe248b32ba7c33cd968f5ab521e9d60e198f8a3f6c50e7d960a2b8f50375116be0db1fd44b5710ea758697d8ea70d15de"
+        },
+        "size": 585207,
+        "primary": true
+      }
+    ]
+  }
+}

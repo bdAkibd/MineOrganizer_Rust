@@ -598,5 +598,11 @@
   "no_target": "Sin versión de Minecraft seleccionada",
   "loader_unconfirmed": "Compatibilidad con cargador sin confirmar",
   "duplicate_id": "ID de mod duplicado",
-  "conflicts_with": "En conflicto con"
+  "conflicts_with": "En conflicto con",
+  "unknown_target": "Elige un perfil con una versión de Minecraft y un cargador conocidos.",
+  "update_not_found": "No se encontró el archivo en Modrinth.",
+  "no_matching_files": "No hay archivos para la versión de Minecraft y el cargador seleccionados.",
+  "show_all_versions": "Mostrar todas las versiones",
+  "update_channel": "Canal de actualizaciones",
+  "invalid_jar": "El JAR descargado no es válido o está dañado."
 }
